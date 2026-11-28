@@ -424,9 +424,6 @@ button:focus-visible, #hud #pauseBtn:focus-visible {
 .threatStrip { border-radius: 5px 8px 5px 8px; background: #502c30; }
 #mob i { background: #a95442; }
 #boss i { background: #a83f51; }
-#spinBtn { background: #f6dbab; box-shadow: inset 0 3px #fff2ca, 2px 4px var(--ink); }
-#spBtn { box-shadow: inset 0 3px #ceeadf, 2px 4px var(--ink); }
-#spBtn.cooling, #spinBtn.cooling { background: #c5bdb2; box-shadow: 2px 4px var(--ink); }
 #fev { background: #16363c; border: 1px solid #62867d; }
 #fev.on { background: var(--amber); border-color: #ffe1a7; }
 
@@ -457,7 +454,6 @@ button:focus-visible, #hud #pauseBtn:focus-visible {
 #touchZone { pointer-events: none; position: absolute; top: 50%; left: var(--safe-left); right: var(--safe-right); bottom: var(--safe-bottom); }
 #hud { --hud-top: var(--safe-top); --hud-left: var(--safe-left); --hud-right: var(--safe-right); --hud-bottom: var(--safe-bottom); }
 #hudPanel { max-width: calc(100% - var(--safe-left) - max(95px, var(--capsule-width, 0px))); }
-#spBtn { left: var(--safe-left); }
 #achToast { top: var(--below-capsule); max-width: calc(100% - var(--safe-left) - var(--safe-right)); white-space: normal; }
 
 #game.capsule-tight #home { padding-top: var(--below-capsule); }

@@ -76,29 +76,47 @@ button{font-family:inherit;cursor:pointer}
 .threatStrip span{position:absolute;inset:0;text-align:center;font:800 11px/17px system-ui;text-shadow:0 1px 2px #301427}
 #mob:not(.on){display:none}#mob i{background:#ae5844}#boss i{background:#943c5e}#mob.warn{animation:warnBeat .55s ease-in-out infinite}
 @keyframes warnBeat{50%{box-shadow:0 0 0 2px #ffbb79}}
-#attackDock{position:absolute;right:var(--hud-right);bottom:var(--hud-bottom);display:flex;align-items:center;flex-direction:column;gap:5px}
-.actionKey{pointer-events:auto;position:relative;isolation:isolate;border:2.5px solid var(--ink);color:var(--ink);background:var(--paper);box-shadow:2px 4px 0 var(--ink);padding:0;font-family:inherit}
-.actionKey:active{transform:translateY(3px);box-shadow:1px 1px 0 var(--ink)}
+#movePad{position:absolute;left:var(--hud-left);bottom:calc(var(--hud-bottom) + 18px);width:92px;height:92px;pointer-events:none;border:1.5px solid #fff0d88f;border-radius:50%;color:#fff5e3bf;background:#102e4052;box-shadow:0 2px 10px #091a2459,inset 0 0 0 5px #0c263323}
+#movePad.floating{left:var(--pad-left);top:var(--pad-top);bottom:auto}
+#movePad.held{background:#102e407a;border-color:#fff0d8cf}
+.moveTick{position:absolute;width:7px;height:7px;border-top:2px solid currentColor;border-left:2px solid currentColor}
+.moveTick.n{top:9px;left:calc(50% - 3.5px);transform:rotate(45deg)}
+.moveTick.e{right:9px;top:calc(50% - 3.5px);transform:rotate(135deg)}
+.moveTick.s{bottom:9px;left:calc(50% - 3.5px);transform:rotate(225deg)}
+.moveTick.w{left:9px;top:calc(50% - 3.5px);transform:rotate(315deg)}
+.moveKnob{position:absolute;inset:0;margin:auto;width:33px;height:33px;border-radius:50%;border:1px solid #fff9e6d9;background:#ffeed17d;box-shadow:0 2px 5px #081a2b54;transform:translate3d(var(--knob-x,0px),var(--knob-y,0px),0)}
+#movePad.held .moveKnob{background:#fff0d6d4}
+#attackDock{--spin-size:90px;--skill-size:78px;--skill-inset:44px;position:absolute;right:var(--hud-right);bottom:var(--hud-bottom);display:grid;justify-items:end;gap:6px}
+.actionKey{--face:#ffda99;--rim:#ffe7b8;--base:#a7633d;pointer-events:auto;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;position:relative;border:2px solid #19323c;color:#182f39;background:var(--face);box-shadow:inset 0 0 0 2px var(--rim),inset 0 -5px #1929391c,0 4px 0 var(--base),0 6px 9px #0c1b2c53;border-radius:50%;padding:0;font-family:inherit}
+.actionKey:active{transform:translateY(2px);box-shadow:inset 0 0 0 2px var(--rim),0 2px 0 var(--base)}
 .actionKey:focus-visible,#pauseBtn:focus-visible{outline:3px solid #fff;outline-offset:4px}
-#spinBtn{width:82px;height:71px;border-radius:46% 46% 40% 40% / 49% 49% 37% 37%;background:#fff5e9}
-.toe{position:absolute;top:6px;left:14px;width:12px;height:15px;border:1.5px solid var(--ink);border-radius:55%;background:var(--pink);transform:rotate(-22deg)}
-.toe.middle{left:33px;top:3px;width:13px;height:17px;transform:rotate(-3deg)}.toe.end{left:53px;top:7px;transform:rotate(22deg)}
-.pawPad{position:absolute;bottom:5px;left:8px;right:8px;height:35px;background:var(--pink);border:1.5px solid var(--ink);border-radius:52% 52% 36% 36% / 67% 67% 36% 36%;display:grid;place-items:center}
-.actionKey strong{white-space:nowrap;font:850 15px/1.1 system-ui}
-.actionLabel{display:flex;align-items:center;flex-direction:column;gap:2px}.actionLabel small{display:none;font:750 10px/1 system-ui;color:#654858}
+#spinBtn{width:var(--spin-size);height:var(--spin-size)}
+#spBtn{width:var(--skill-size);height:var(--skill-size);margin-right:var(--skill-inset)}
+#spBtn:not(.active):not(.cooling){--face:#b5ded3;--rim:#d7f2e6;--base:#4b7977}
+.pawMark{position:relative;width:42px;height:30px;color:#8e4d35}
+.toe{position:absolute;top:6px;left:0;width:10px;height:14px;border-radius:55%;background:currentColor;transform:rotate(-28deg)}
+.toe.middle{left:15px;top:0;width:12px;height:15px;transform:none}
+.toe.end{left:auto;right:0;transform:rotate(28deg)}
+.pawPad{position:absolute;left:9px;right:9px;bottom:0;height:15px;background:currentColor;border-radius:55% 55% 39% 39% / 77% 77% 36% 36%}
+.actionLabel{display:flex;align-items:center;flex-direction:column;gap:2px}
+.actionKey strong{white-space:nowrap;font:850 13px/1.1 system-ui}
+#spinBtn strong{font-size:16px}
+.actionLabel small{display:none;font:750 11px/1 system-ui;color:#293b42}
 .actionKey.cooling .actionLabel small,.actionKey.active .actionLabel small{display:block}
-.actionKey.cooling .pawPad strong,.actionKey.active .pawPad strong{font-size:14px}
-#spinBtn strong{font-size:18px}.keyCap{display:none}
-#spBtn{position:absolute;bottom:var(--hud-bottom);left:max(21px,calc(env(safe-area-inset-left,0px) + 11px));min-width:106px;height:50px;padding:0 12px 0 6px;border-radius:23px 16px 16px 23px;display:flex;align-items:center;gap:6px;background:var(--mint)}
+.actionKey.cooling{--face:#b9c2be;--rim:#d9ddd3;--base:#656d69}
+.actionKey.cooling .pawMark{color:#655445}
+.actionKey.active{--face:#ffe7ab;--rim:#fff3cc;--base:#b16c38}
+.actionKey.active::after{content:"";position:absolute;inset:-4px;border:2px solid #ffebb7;border-radius:50%;pointer-events:none}
+#spBtn.active{--face:#d5f8e9;--rim:#eefff5;--base:#4b7977}
+#spBtn.active::after{border-color:#d5f8e9}
+.keyCap{display:none}
 .skillMark{position:relative;display:grid;place-items:center;width:32px;height:32px;flex:none;background:#fff8e6;border:1.5px solid var(--ink);border-radius:50%;transform:rotate(-8deg)}
 .skillMark::before{content:"";width:18px;height:17px;background:var(--ink);clip-path:polygon(39% 0,89% 0,65% 38%,99% 38%,26% 100%,43% 56%,6% 56%)}
-#spBtn[data-id="quake"] .skillMark::before{clip-path:polygon(50% 0,96% 50%,74% 50%,74% 72%,28% 72%,28% 50%,5% 50%)}#spBtn[data-id="quake"] .skillMark::after{content:"";position:absolute;bottom:6px;width:14px;height:2px;background:var(--ink)}
+#spBtn .skillMark{width:23px;height:22px;border:0;background:none;transform:none}
+#spBtn[data-id="quake"] .skillMark::before{clip-path:polygon(50% 0,96% 50%,74% 50%,74% 72%,28% 72%,28% 50%,5% 50%)}
+#spBtn[data-id="quake"] .skillMark::after{content:"";position:absolute;bottom:3px;width:14px;height:2px;background:var(--ink)}
 #spBtn[data-id="shield"] .skillMark::before{clip-path:polygon(50% 0,96% 19%,84% 70%,50% 100%,15% 70%,4% 19%)}
-.actionKey.cooling{background:#ebe0d6}.actionKey.cooling .pawPad,.actionKey.cooling .toe{background:#d9c4cc}
-.actionKey.cooling .skillMark{background:#e2d6c8}.actionKey.cooling .skillMark::before,.actionKey.cooling .skillMark::after{opacity:.50}
-.actionKey.active .pawPad{background:#ffd17c}.actionKey.active .toe{background:#ffac86}
-.actionKey.active .pawPad strong{font-size:15px}
-#fev{width:76px;height:14px;display:flex;align-items:center;gap:4px;color:white;border-radius:8px;background:var(--ink);padding:1px 5px;font:750 9px/1 system-ui}
+#fev{width:calc(var(--spin-size) - 6px);margin-right:3px;height:14px;display:flex;align-items:center;gap:4px;color:white;border-radius:8px;background:var(--ink);padding:1px 5px;font:750 9px/1 system-ui}
 #fev span{flex:none}#fev b{display:block;flex:1;height:5px;background:#776570;border-radius:4px;overflow:hidden}
 #fev i{display:block;height:100%;background:#ffc373;border-radius:4px;transition:width .12s linear}
 #fev.on{color:var(--ink);background:#ffdd7d}#fev.on b{background:#bc8152}#fev.on i{background:#a84b29}
@@ -112,7 +130,7 @@ button{font-family:inherit;cursor:pointer}
 @keyframes wv{0%{opacity:0;transform:scale(.82)}12%,79%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-10px)}}
 #hud.late::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 35px 7px #b61f303b;pointer-events:none}
 @media(pointer:fine){.keyCap{display:block;position:absolute;top:-8px;right:0;border-radius:5px;border:1px solid var(--ink);background:var(--paper);padding:2px 4px;color:var(--ink);font:700 9px/1 system-ui}}
-@media(max-width:350px){.scoreMain{padding-left:6px;padding-right:6px}.waveTicket{padding-inline:5px}#spinBtn{width:77px}#spBtn{min-width:100px}}
+@media(max-width:350px){.scoreMain{padding-left:6px;padding-right:6px}.waveTicket{padding-inline:5px}#attackDock{--spin-size:82px;--skill-size:72px;--skill-inset:40px}}
 @media(prefers-reduced-motion:reduce){#mob.warn,#score.pop{animation:none}}
 .sec{font:900 15px/1 "PingFang SC",sans-serif;color:#fff;-webkit-text-stroke:4px var(--o);paint-order:stroke fill;margin:10px 4px 8px;display:flex;align-items:baseline;justify-content:space-between}
 .sec small{font:800 11px sans-serif;-webkit-text-stroke:3px var(--o);opacity:.9}
@@ -250,10 +268,16 @@ button{font-family:inherit;cursor:pointer}
       <div id="boss" class="threatStrip hidden"><i></i><span></span></div>
     </div>
     <div id="wave"><b></b><span></span></div><div id="toast"></div>
-    <button id="spBtn" class="actionKey" aria-label="使用冲刺撞"><i class="skillMark" aria-hidden="true"></i><span class="actionLabel"><strong>冲刺撞</strong><small></small></span><kbd class="keyCap" aria-hidden="true">E</kbd></button>
-    <div id="attackDock"><button id="spinBtn" class="actionKey" aria-label="发动旋风">
-      <i class="toe"></i><i class="toe middle"></i><i class="toe end"></i><span class="pawPad"><span class="actionLabel"><strong>旋风</strong><small></small></span></span><kbd class="keyCap" aria-hidden="true">空格</kbd>
-    </button><div id="fev" aria-label="狂热进度"><span>狂热</span><b><i></i></b></div></div>
+    <div id="movePad" aria-hidden="true">
+      <i class="moveTick n"></i><i class="moveTick e"></i><i class="moveTick s"></i><i class="moveTick w"></i><i class="moveKnob"></i>
+    </div>
+    <div id="attackDock">
+      <button id="spBtn" class="actionKey" type="button" aria-label="使用冲刺撞"><i class="skillMark" aria-hidden="true"></i><span class="actionLabel"><strong>冲刺撞</strong><small></small></span><kbd class="keyCap" aria-hidden="true">E</kbd></button>
+      <button id="spinBtn" class="actionKey" type="button" aria-label="发动旋风">
+        <span class="pawMark" aria-hidden="true"><i class="toe"></i><i class="toe middle"></i><i class="toe end"></i><i class="pawPad"></i></span><span class="actionLabel"><strong>旋风</strong><small></small></span><kbd class="keyCap" aria-hidden="true">空格</kbd>
+      </button>
+      <div id="fev" aria-label="狂热进度"><span>狂热</span><b><i></i></b></div>
+    </div>
   </div>
 
   <!-- 主页 -->
@@ -341,8 +365,8 @@ button{font-family:inherit;cursor:pointer}
     <div class="card">
       <h3>玩法</h3>
       <ul>
-        <li>在屏幕下半区按住空地拖动，急转弯甩耳。拐进横巷能绕楼，把路人拍向墙面可接连击。</li>
-        <li>被围得越紧，移动越慢。右下点「旋风」清场，左下释放已装备的特技。</li>
+        <li>拖动左下摇杆，急转弯甩耳。也能从下半屏空地起拖。拐进横巷能绕楼，借墙反弹能接连击。</li>
+        <li>被围得越紧，移动越慢。右下点「旋风」清场，上方按钮释放已装备的特技。</li>
         <li>靠近胡萝卜即可拾取。连续拍飞会进入狂热，升级时选一张成长卡。</li>
         <li>遇到红色冲锋线就横移；持盾路人要绕到侧后方，或用旋风、特技破防。</li>
         <li>闯关有三波。无尽从 2 分 30 秒起出现 Boss，此后每 90 秒再来一只。</li>
@@ -556,43 +580,65 @@ if(typeof ResizeObserver!=='undefined'){
 
 let camX = 0, camY = 0;        // 相机跟随点（世界坐标，sim 平面：x 向右，y 向前）
 
-/* ========== 输入：浮动摇杆 + 键盘 ========== */
-const joy = { on: false, id: -1, ox: 0, oy: 0, kx: 0, ky: 0, x: 0, y: 0, shown: false };
+/* ========== 输入：摇杆 + 键盘 ========== */
+const STICK_RADIUS = 46, KNOB_TRAVEL = 26;
+const movePad = $('movePad');
+const joy = { on:false, fixed:false, id:-1, ox:0, oy:0, x:0, y:0 };
 const keys = {};
-function canvasPos(e) { const r = gameEl.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function moveStick(x, y) {
+  let dx=x-joy.ox, dy=y-joy.oy;
+  const distance=Math.hypot(dx,dy);
+  if (!joy.fixed && distance>STICK_RADIUS) {
+    joy.ox += dx/distance*(distance-STICK_RADIUS);
+    joy.oy += dy/distance*(distance-STICK_RADIUS);
+    dx=x-joy.ox;dy=y-joy.oy;
+  }
+  const scale=distance>4 ? 1/Math.max(STICK_RADIUS,Math.hypot(dx,dy)) : 0;
+  joy.x=dx*scale;joy.y=dy*scale;
+  if (!joy.fixed) {
+    movePad.style.setProperty('--pad-left',(joy.ox-STICK_RADIUS)+'px');
+    movePad.style.setProperty('--pad-top',(joy.oy-STICK_RADIUS)+'px');
+  }
+  movePad.style.setProperty('--knob-x',joy.x*KNOB_TRAVEL+'px');
+  movePad.style.setProperty('--knob-y',joy.y*KNOB_TRAVEL+'px');
+}
 gameEl.addEventListener('pointerdown', e => {
-  if (e.target.closest('button') || state !== 'play' || paused || cardOpen) return;
-  if (joy.on) return;
-  audio();
-  const [x, y] = canvasPos(e);
+  if (e.button!==0 || e.target.closest('button') || state!=='play' || paused || cardOpen || joy.on) return;
   const zone=$('touchZone').getBoundingClientRect();
-  if(e.clientY<zone.top || e.clientY>zone.bottom || e.clientX<zone.left || e.clientX>zone.right) return;
-  joy.on = true; joy.id = e.pointerId; joy.ox = x; joy.oy = y; joy.kx = x; joy.ky = y; joy.x = 0; joy.y = 0; joy.shown = true;
+  if (e.clientY<zone.top || e.clientY>zone.bottom || e.clientX<zone.left || e.clientX>zone.right) return;
+  audio();
+  const box=gameEl.getBoundingClientRect(), pad=movePad.getBoundingClientRect();
+  const x=e.clientX-box.left, y=e.clientY-box.top;
+  const centerX=pad.left+pad.width/2-box.left, centerY=pad.top+pad.height/2-box.top;
+  const fixed=Math.hypot(x-centerX,y-centerY)<=pad.width/2;
+  Object.assign(joy,{on:true,fixed,id:e.pointerId,ox:fixed?centerX:x,oy:fixed?centerY:y});
+  movePad.classList.add('held');
+  movePad.classList.toggle('floating',!fixed);
+  moveStick(x,y);
   try { gameEl.setPointerCapture(e.pointerId); } catch (_) {}
   e.preventDefault();
 });
 gameEl.addEventListener('pointermove', e => {
-  if (!joy.on || e.pointerId !== joy.id) return;
-  const [x, y] = canvasPos(e);
-  const R = 46;
-  let dx = x - joy.ox, dy = y - joy.oy, d = Math.hypot(dx, dy);
-  if (d > R) { // 摇杆底座跟着手指走，不会"拖出界"
-    joy.ox += dx / d * (d - R); joy.oy += dy / d * (d - R);
-    dx = x - joy.ox; dy = y - joy.oy; d = Math.hypot(dx, dy);
-  }
-  joy.kx = x; joy.ky = y;
-  const m = Math.min(1, d / R);
-  joy.x = d > 4 ? dx / d * m : 0; joy.y = d > 4 ? dy / d * m : 0;
+  if (!joy.on || e.pointerId!==joy.id) return;
+  const box=gameEl.getBoundingClientRect();
+  moveStick(e.clientX-box.left,e.clientY-box.top);
 });
-function joyEnd(e) { if (e.pointerId !== joy.id) return; joy.on = false; joy.id = -1; joy.x = 0; joy.y = 0; joy.shown = false; }
+function joyEnd(e) {
+  if (e.pointerId!==joy.id || !joy.on) return;
+  joy.on=false;joy.id=-1;joy.x=joy.y=0;
+  if (gameEl.hasPointerCapture(e.pointerId)) gameEl.releasePointerCapture(e.pointerId);
+  movePad.classList.remove('held','floating');
+  movePad.style.removeProperty('--knob-x');
+  movePad.style.removeProperty('--knob-y');
+}
 function releaseControls() {
   joyEnd({pointerId:joy.id});
   for (const code of Object.keys(keys)) keys[code]=false;
 }
-gameEl.addEventListener('pointerup', joyEnd);
-gameEl.addEventListener('pointercancel', joyEnd);
-gameEl.addEventListener('lostpointercapture', joyEnd);
-window.addEventListener('blur', releaseControls);
+gameEl.addEventListener('pointerup',joyEnd);
+gameEl.addEventListener('pointercancel',joyEnd);
+gameEl.addEventListener('lostpointercapture',joyEnd);
+window.addEventListener('blur',releaseControls);
 window.addEventListener('keydown',e=>{
   keys[e.code]=true;
   if(e.code==='Tab'){
@@ -1392,6 +1438,7 @@ function bowling() {
 
 /* ========== 进入"被抬走"结局 ========== */
 function enterLift() {
+  releaseControls();
   state = 'lifted'; liftT = 0; combo = 0;
   let idx = 0;
   for (const p of people) if (p.st === 0 || p.st === 3) {
@@ -1912,6 +1959,7 @@ function enterCheer() {
   for (const p of people) if (p.st === 0 || p.st === 3) { p.st = 4; p.ta = idx * 0.7 + rnd(-.1, .1); p.tr = 46 + Math.floor(idx / 9) * 22; p.ta = idx * (TAU / 9) + Math.floor(idx / 9) * 0.55; idx++; }
 }
 function finishCommon() {
+  releaseControls();
   FEV.t = 0; FEV.g = 0; calcPerk();
   RUN.done = true; RUN.endT = 0; comboT = 0; combo = 0; SAVE.stats.maxCombo = Math.max(SAVE.stats.maxCombo, maxCombo);
   addCarrots(RUN.coins);
@@ -3996,12 +4044,6 @@ function drawGoldSparkle() {                              // 金色路人身边�
   }
   ctx.globalAlpha = 1;
 }
-function drawJoystick() {
-  if (!joy.shown || state !== 'play') return;
-  ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(joy.ox, joy.oy, 46, 0, TAU); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(joy.ox + joy.x * 46, joy.oy + joy.y * 46, 19, 0, TAU); ctx.fill();
-}
 let VIG = null, VIGW = 0, VIGH = 0;
 function drawVignette() {
   if (!VIG || VIGW !== w || VIGH !== h) {
@@ -4060,15 +4102,15 @@ function drawWeather() {
 function draw() {
   renderGL();
   // The 2D canvas retains its pixels between presents. A clean vignette can be reused
-  // until a particle, weather, control or screen resize changes this layer.
+  // until a particle, weather or screen resize changes this layer.
   const stillOverlay=TM!==1 && TM!==3 && !parts.length && !texts.length &&
-    FEV.t<=0 && SK.shield<=0 && !joy.shown && grabN<=mobMax()*.5 &&
+    FEV.t<=0 && SK.shield<=0 && grabN<=mobMax()*.5 &&
     !people.some(p=>(p.st===2 && p.lieT<=3.2) || (p.type===3 && (p.st===0 || p.st===3)));
   if(stillOverlay && overlayStatic)return;
   overlayStatic=stillOverlay;
   ctx.clearRect(0, 0, w, h);
   drawDanger(); drawDizzy(); drawGoldSparkle(); drawShield(); drawFever(); drawParts(); drawTexts();
-  drawWeather(); drawVignette(); drawJoystick();
+  drawWeather(); drawVignette();
 }
 /* ========== UI：战斗 HUD / 流程 / 结算 ========== */
 let scoreDirty = false, paused = false, cardOpen = false;
@@ -4178,7 +4220,7 @@ function resetGame() {
   refreshScore();
 }
 function beginRun() {
-  wakeFrame();audio(); paused = false; cardOpen = false; RUN.lifted = false;
+  releaseControls();wakeFrame();audio(); paused = false; cardOpen = false; RUN.lifted = false;
   $('home').inert=false;$('lvsel').inert=false;$('pause').inert=false;$('hud').inert=false;$('pauseBtn').setAttribute('aria-expanded','false');
   mountHomeScene(false);
   ['home', 'lvsel', 'ward', 'skl', 'ach', 'over', 'pause', 'cards', 'brief', 'help'].forEach(id => $(id).classList.add('hidden'));
@@ -4195,7 +4237,7 @@ function endGame() { enterLift(); RUN.lifted = true; showToast('被抬走啦！�
 
 /* ---------- 局内升级三选一 ---------- */
 function showCards(list) {
-  cardOpen = true; joy.on = false; joy.x = joy.y = 0; joy.shown = false;
+  cardOpen = true; releaseControls();
   const contracts=list.some(card=>CONTRACTS.includes(card));
   $('cards').classList.toggle('contracts',contracts);
   $('cardTitle').textContent=contracts?'选一份契约':'选一个强化';
@@ -4216,7 +4258,7 @@ function refreshPauseSound(){
 }
 function openPause(){
   if(paused || cardOpen || (state!=='play' && state!=='win' && state!=='fail'))return;
-  paused=true;refreshPauseSound();
+  paused=true;releaseControls();refreshPauseSound();
   $('pauseRound').textContent=RUN.lv?`${RUN.lv.map+1}-${RUN.lv.idx+1} ${RUN.lv.n}`:`无尽 · ${MAPS[RUN.map].name}`;
   $('pauseBtn').setAttribute('aria-expanded','true');$('hud').inert=true;
   $('pause').classList.remove('hidden');$('pResume').focus({preventScroll:true});
@@ -4335,6 +4377,7 @@ function refreshCounts() {
 function nextLevelIdx() { for (let i = 0; i < LEVELS.length; i++) if (lvUnlocked(i) && !lvCleared(i)) return i; return LEVELS.length - 1; }
 
 function enterMenu(scr) {
+  releaseControls();
   paused = false; cardOpen = false; PREV_SKIN = null;
   ['over','pause','cards','brief','help','hud'].forEach(id=>$(id).classList.add('hidden'));
   state = 'menu'; RUN.mode = 'menu'; RUN.lv = null; RUN.done = false; RUN.win = false; RUN.lifted = false; RUN.boss = null;
