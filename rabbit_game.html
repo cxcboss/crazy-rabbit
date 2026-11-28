@@ -353,6 +353,8 @@ button{font-family:inherit;cursor:pointer}
   <div id="achToast"></div>
 </div>
 <script src="assets/rabbit/face-paint.js"></script>
+<script src="assets/audio/samples.js"></script>
+<script src="assets/audio/engine.js"></script>
 <script id="street-rules">
 'use strict';
 // 地块、路缘和碰撞共享世界坐标。跨街的空隙在每个路口连续。
@@ -583,8 +585,14 @@ gameEl.addEventListener('pointermove', e => {
   joy.x = d > 4 ? dx / d * m : 0; joy.y = d > 4 ? dy / d * m : 0;
 });
 function joyEnd(e) { if (e.pointerId !== joy.id) return; joy.on = false; joy.id = -1; joy.x = 0; joy.y = 0; joy.shown = false; }
+function releaseControls() {
+  joyEnd({pointerId:joy.id});
+  for (const code of Object.keys(keys)) keys[code]=false;
+}
 gameEl.addEventListener('pointerup', joyEnd);
 gameEl.addEventListener('pointercancel', joyEnd);
+gameEl.addEventListener('lostpointercapture', joyEnd);
+window.addEventListener('blur', releaseControls);
 window.addEventListener('keydown',e=>{
   keys[e.code]=true;
   if(e.code==='Tab'){
@@ -617,221 +625,6 @@ function inputVec() {
   const d = Math.hypot(x, y); return d > 0 ? [x / d, y / d] : [0, 0];
 }
 
-/* ========== 音效（WebAudio 合成，无外部资源） ========== */
-let AC=null;
-const MIX={master:null,out:null,music:null,effects:null,ui:null,duck:null,last:Object.create(null)};
-function audio(){
-  try{
-    if(!AC){
-      AC=new (window.AudioContext || window.webkitAudioContext)();
-      MIX.master=AC.createGain();MIX.out=AC.createDynamicsCompressor();
-      MIX.out.threshold.value=-12;MIX.out.knee.value=8;MIX.out.ratio.value=4;MIX.out.attack.value=.003;MIX.out.release.value=.12;
-      MIX.master.connect(MIX.out);MIX.out.connect(AC.destination);
-      MIX.duck=AC.createGain();MIX.duck.connect(MIX.master);
-      for(const [name,level] of [['music',.53],['effects',.88],['ui',.70]]){
-        MIX[name]=AC.createGain();MIX[name].gain.value=level;
-        MIX[name].connect(name==='music'?MIX.duck:MIX.master);
-      }
-      MIX.master.gain.value=SAVE.sound?.83:0;
-    }
-    if(AC.state==='suspended') AC.resume().catch(()=>{});
-    syncSceneMusic();
-  }catch(_){AC=null;}
-}
-function soundSetting(){
-  prepareFoley();
-  if(AC){MIX.master.gain.setTargetAtTime(SAVE.sound?.83:0,AC.currentTime,.012);syncSceneMusic();}
-}
-function soundGate(name,gap){
-  if(!AC || !SAVE.sound) return false;
-  const t=AC.currentTime;
-  if(t-(MIX.last[name]??-10)<gap) return false;
-  MIX.last[name]=t;return true;
-}
-function duckMusic(depth=.54){
-  if(!AC || !SAVE.sound) return;
-  const t=AC.currentTime,g=MIX.duck.gain;
-  g.cancelScheduledValues(t);g.setValueAtTime(Math.max(.18,g.value),t);
-  g.linearRampToValueAtTime(depth,t+.018);g.setTargetAtTime(1,t+.11,.12);
-}
-// A transient, a resonating body and a short tail are baked together into each take.
-// Frequencies are in Hz. The three takes have separate noise and tuning.
-const MATERIAL_SOUNDS={
-  pad:    {duration:.10,base:148,bend:120,noise:.19,color:.20,modes:[1,1.71]},
-  slap:   {duration:.18,base:165,bend:236,noise:.61,color:.80,modes:[1,2.63,4.13]},
-  rubber: {duration:.27,base:142,bend:154,noise:.07,color:.19,modes:[1,1.91],spring:1},
-  wood:   {duration:.16,base:324,bend:31,noise:.39,color:.53,modes:[1,2.36,3.62]},
-  tin:    {duration:.32,base:212,bend:12,noise:.28,color:.72,modes:[1,2.74,4.22,6.16]},
-  cloth:  {duration:.17,base:174,bend:70,noise:.74,color:.34,modes:[1,1.56]},
-  air:    {duration:.21,base:320,bend:250,noise:.85,color:.47,modes:[1],swish:1},
-  bass:   {duration:.32,base:72,bend:112,noise:.29,color:.24,modes:[1,1.64]},
-  bell:   {duration:.47,base:490,bend:0,noise:.035,color:.70,modes:[1,2,3.98,5.13]}
-};
-const foleyCache=new Map(),foleyTakes=new Map(),preparedFoley=new Map();
-const FOLEY_RATE=24000;
-let foleyWarmStarted=false;
-function synthesizeFoley(name,take,tone,rate){
-  const data=new Float32Array(Math.ceil(tone.duration*rate));
-  const tuning=(name==='bell'?[.997,1,1.003]:[.966,1,1.043])[take];
-  let seed=21917+take*5701+name.charCodeAt(0), low=0,phase=0;
-  for(let i=0;i<data.length;i++){
-    const t=i/rate,u=t/tone.duration;
-    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-    low+=(seed/2147483648-1-low)*tone.color;
-    const frequency=(tone.base+tone.bend*Math.exp(-t*46)+(tone.spring?Math.sin(t*46)*81*Math.exp(-t*9):0))*tuning;
-    phase+=2*Math.PI*frequency/rate;
-    let body=0;
-    for(let n=0;n<tone.modes.length;n++) body+=Math.sin(phase*tone.modes[n])*Math.exp(-(5.1+n*1.8)*u)/(1+n*1.4);
-    const attack=Math.min(1,t/(tone.swish?.035:.0022)), tail=Math.min(1,(1-u)*20);
-    const transient=tone.swish?Math.sin(Math.PI*u)**1.4:Math.exp(-u*(name==='cloth'?6:20));
-    data[i]=attack*tail*(body*(1-tone.noise)*.65+low*tone.noise*transient*1.8);
-    if(tone.swish) data[i]*=Math.sin(Math.PI*u);
-  }
-  return data;
-}
-function prepareFoley(){
-  if(foleyWarmStarted || !SAVE.sound || typeof Worker==='undefined')return;
-  foleyWarmStarted=true;
-  // Procedural PCM has no AudioContext dependency. A worker can prepare the first
-  // footfall and impacts even while the browser is waiting for a sound gesture.
-  const source=synthesizeFoley.toString()+`
-    onmessage=({data:{sounds,rate}})=>{
-      for(const [name,tone] of Object.entries(sounds))for(let take=0;take<3;take++){
-        const samples=synthesizeFoley(name,take,tone,rate);
-        postMessage({key:name+take,samples},[samples.buffer]);
-      }
-      postMessage(null);
-    };`;
-  let worker,url;
-  function release(){worker?.terminate();if(url)URL.revokeObjectURL(url);}
-  try{
-    url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));worker=new Worker(url);
-    worker.onmessage=({data})=>{
-      if(!data){release();return;}
-      if(!foleyCache.has(data.key))preparedFoley.set(data.key,data.samples);
-    };
-    worker.onerror=release;
-    worker.postMessage({sounds:MATERIAL_SOUNDS,rate:FOLEY_RATE});
-  }catch{release();}
-}
-function foleyBuffer(name,take){
-  const key=name+take;
-  if(foleyCache.has(key))return foleyCache.get(key);
-  const data=preparedFoley.get(key) || synthesizeFoley(name,take,MATERIAL_SOUNDS[name],FOLEY_RATE);
-  const buf=AC.createBuffer(1,data.length,FOLEY_RATE);
-  buf.getChannelData(0).set(data);preparedFoley.delete(key);
-  foleyCache.set(key,buf);return buf;
-}
-function foley(name,level=1,pitch=1,delay=0,bus='effects'){
-  if(!AC || !SAVE.sound) return;
-  const take=((foleyTakes.get(name)??Math.floor(Math.random()*3))+1)%3;
-  foleyTakes.set(name,take);
-  const src=AC.createBufferSource(),gain=AC.createGain();
-  src.buffer=foleyBuffer(name,take);src.playbackRate.value=pitch;
-  gain.gain.value=level;src.connect(gain);gain.connect(MIX[bus]);
-  src.onended=()=>{src.disconnect();gain.disconnect();};src.start(AC.currentTime+delay);
-}
-function charm(notes,spacing=.083,volume=.32){
-  notes.forEach((note,i)=>foley('bell',volume,note/490,spacing*i,'ui'));
-}
-const sfx={
-  foot(side,speed){
-    if(!soundGate('foot',.09)) return;
-    const level=.22+.18*clamp(speed,0,1);
-    foley('pad',level,side?1.16:.93);
-    foley(TM===3?'cloth':TM===2?'air':'wood',level*(TM===2?.31:.23),side?1.42:1.18,.012);
-  },
-  hit(power=380,bowl=false){
-    if(!soundGate('hit',.048)) return;
-    const strength=clamp(power/830,.28,1);
-    foley('slap',.64+.35*strength,1.19-.30*strength);
-    foley('bass',.25+.58*strength,1.30-.42*strength,.012);
-    foley('rubber',.24+.24*strength,1.65-.23*strength,.039);
-    if(bowl) foley('wood',.60,1.18,.090);
-    if(power>600 || bowl) duckMusic(.42);
-  },
-  wall(speed=210){if(soundGate('wall',.13)){
-    const force=clamp(speed/400,.23,1);foley('wood',.32+.39*force,.83);foley('rubber',.33+.32*force,1.35-force*.40,.024);
-  }},
-  prop(material,launch){if(soundGate('prop',.06)){
-    foley(material,launch?.98:.69,launch?.82:1.13);foley('slap',.38,1.23);
-    if(launch){duckMusic(.47);foley('bass',.56,1.15);foley('air',.65,.89,.052);}
-  }},
-  shield(){if(soundGate('shield',.12)){foley('tin',.82,1.72);foley('pad',.36,.91,.018);}},
-  fly(){if(soundGate('fly',.23)){foley('air',.56,1.2);foley('rubber',.34,2.5,.065);}},
-  boing(){if(soundGate('boing',.09)){foley('rubber',.70,1.12);foley('pad',.35,1.5,.04);}},
-  spin(dir=1){if(soundGate('spin',.18)){
-    duckMusic(.58);foley('cloth',.55,.72);foley('rubber',.52,1.37,.02);
-    for(let i=0;i<3;i++) foley('air',.67+i*.07,dir>0?.94+i*.24:1.44-i*.21,.09+i*.11);
-  }},
-  turnBeat(dir){if(soundGate('turn',.11)){foley('air',.67,dir>0?1.62:1.2);foley('cloth',.33,1.36,.035);}},
-  settle(){if(soundGate('settle',.2)){foley('pad',.65,.80);foley('rubber',.51,1.52,.04);}},
-  warning(boss){if(soundGate('warning',.8)){foley('wood',.68,boss?.65:1.12);foley('tin',.43,boss?.82:1.43,.13);}},
-  grab(){if(soundGate('grab',.17)){foley('cloth',.58,.88);foley('rubber',.28,1.83,.025);}},
-  combo(n){if(soundGate('combo',.18)){const k=1+Math.min(n,24)/60;charm([392*k,494*k,659*k],.064);}},
-  cheer(){if(soundGate('cheer',.42))charm([330,392,494,659],.092);},
-  over(){if(soundGate('over',.4)){charm([494,392,330,247],.14,.39);foley('rubber',.42,.76,.45);}},
-  coin(){if(soundGate('coin',.075))charm([785,1047],.056,.25);},
-  levelup(){if(soundGate('level',.28)){duckMusic(.6);charm([440,554,659,880],.083,.41);}},
-  supply(){if(soundGate('supply',.43)){duckMusic(.5);foley('wood',.44,1.27);charm([392,494,587,784,988],.075,.36);}},
-  dash(){if(soundGate('dash',.16)){foley('cloth',.67,.75);foley('air',.91,1.24,.025);foley('rubber',.34,1.78,.054);}},
-  boom(){if(soundGate('boom',.2)){duckMusic(.34);foley('slap',.85,.70);foley('bass',1.03,.77,.009);foley('wood',.52,.91,.065);}},
-  click(){if(soundGate('click',.036)){foley('wood',.41,2.33,0,'ui');foley('bell',.21,1.44,.014,'ui');}}
-};
-
-// Chord roots and qualities are explicit so the melody, bass and felt-key voicings agree.
-const SONGS={
-  menu:{bpm:78,root:60,chords:[[0,4],[9,3],[5,4],[7,4]],melody:'2...3..2....1...'},
-  city:{bpm:87,root:60,chords:[[0,4],[5,4],[2,3],[7,4]],melody:'1..2..3...2...0.'},
-  neon:{bpm:82,root:57,chords:[[0,3],[5,3],[3,4],[7,3]],melody:'2.....1..3...2..'},
-  beach:{bpm:84,root:62,chords:[[0,4],[7,4],[9,3],[5,4]],melody:'0...2..1...3..2.'},
-  snow:{bpm:72,root:59,chords:[[0,4],[4,3],[5,4],[7,4]],melody:'3.....2.....1...'},
-  boss:{bpm:98,root:55,chords:[[0,3],[3,4],[5,3],[7,4]],melody:'0..2...1..2...3.'}
-};
-const BGM={mode:'',bus:null,next:0,step:0,timer:0,vol:.63,target:-1};
-const mtof=m=>440*2**((m-69)/12);
-function bgTone(f,duration,volume,when,bright=false){
-  // Two partials give the felt keyboard a soft attack and the plucked notes a short wooden overtone.
-  for(const [ratio,loud,length] of [[1,1,1],[bright?2.99:2.002,bright?.20:.13,bright?.32:.49]]){
-    const osc=AC.createOscillator(), env=AC.createGain(), end=when+duration*length;
-    osc.frequency.value=f*ratio;
-    env.gain.setValueAtTime(.0001,when);env.gain.linearRampToValueAtTime(volume*loud,when+(bright?.008:.022));
-    env.gain.exponentialRampToValueAtTime(.0001,end);
-    osc.connect(env);env.connect(BGM.bus);osc.start(when);osc.stop(end+.01);
-    osc.onended=()=>{osc.disconnect();env.disconnect();};
-  }
-}
-function bgStep(song,step,when){
-  const bar=(step>>4)%4, beat=step%16, [offset,third]=song.chords[bar];
-  const root=song.root+offset, notes=[0,third,7,12], unit=15/song.bpm;
-  if(beat===0 || beat===8){
-    bgTone(mtof(root-12+(beat?7:0)),unit*4.2,.15,when);
-    for(let i=0;i<2;i++) bgTone(mtof(root+notes[1+i]),unit*5,.056,when+.024+i*.035);
-  }
-  const degree=song.melody[beat];
-  if(degree!=='.') bgTone(mtof(root+12+notes[Number(degree)]),unit*3.5,.128,when+(beat%2?.029:.006),true);
-}
-function bgTick() {
-  if (!AC || !BGM.mode || !SONGS[BGM.mode]) return;
-  const S = SONGS[BGM.mode], D = 60 / S.bpm / 4, now = AC.currentTime;
-  if (BGM.next < now) BGM.next = now + 0.05;
-  while (BGM.next < now + 0.2) { if (SAVE.sound) bgStep(S, BGM.step, BGM.next); BGM.step++; BGM.next += D; }
-}
-function bgUpdate(mode, duck) {                    // 每帧调用：切歌 / 静音 / 暂停降音量
-  if (!AC) return;
-  if(!BGM.bus){BGM.bus=MIX.music;clearInterval(BGM.timer);BGM.timer=0;}
-  if(mode!==BGM.mode){BGM.mode=mode;BGM.step=0;BGM.next=AC.currentTime+.08;}
-  const playing=Boolean(SONGS[mode] && SAVE.sound);
-  if(playing && !BGM.timer){
-    // Keep the song on its beat grid across a silent interval without polling it.
-    const beat=60/SONGS[mode].bpm/4;
-    const elapsedSteps=Math.max(0,Math.ceil((AC.currentTime-BGM.next)/beat));
-    BGM.step+=elapsedSteps;BGM.next+=elapsedSteps*beat;
-    BGM.timer=setInterval(bgTick,50);
-  }else if(!playing && BGM.timer){clearInterval(BGM.timer);BGM.timer=0;}
-  const tgt=playing?(duck?BGM.vol*.25:BGM.vol):0;
-  if(tgt!==BGM.target){BGM.target=tgt;BGM.bus.gain.setTargetAtTime(tgt,AC.currentTime,.12);}
-}
 /* ========== 数据层：地图 / 关卡 / 皮肤 / 特技 / 升级 / 局内卡牌 / 成就 / 存档 ========== */
 /* 注意：这里只放纯数据和纯函数（颜色用十六进制字符串，渲染时再转换）。 */
 
@@ -1129,7 +922,7 @@ function trySpin(){
   r.spinDir=r.turnMemory>0?r.turnDir:-r.lastSpinDir;
   r.lastSpinDir=r.spinDir;r.turnMemory=0;r.spinSpan=PERK.spinT;
   r.spin=r.spinSpan;r.spinCD=PERK.spinCD;
-  sfx.spin(r.spinDir,r.spinSpan);
+  sfx.spin(r.spinDir);
   addText('旋风！',r.x,r.y,60,'#ffe44d',1.3);
 }
 
@@ -1605,7 +1398,7 @@ function enterLift() {
     p.st = 4; const ring = Math.floor(idx / 9);
     p.ta = idx * (TAU / 9) + ring * 0.55 + rnd(-.08, .08); p.tr = 40 + ring * 20; idx++;
   }
-  sfx.over(); setTimeout(sfx.cheer, 450);
+  sfx.over(true);
 }
 
 /* ========== 总更新 ========== */
@@ -4505,8 +4298,13 @@ function wakeFrame(){
   lastT=performance.now();frameHandle=requestAnimationFrame(frame);
 }
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){if(frameHandle!==null)cancelAnimationFrame(frameHandle);frameHandle=null;}
-  else wakeFrame();
+  if(document.hidden){
+    if(frameHandle!==null)cancelAnimationFrame(frameHandle);
+    frameHandle=null;
+    releaseControls();
+    if(AC)stopVoices();
+  }else wakeFrame();
+  syncSceneMusic();
 });
 function frame(now) {
   frameHandle=null;
@@ -4791,7 +4589,6 @@ $('achList').addEventListener('click', e => {
 
 /* ---------- 启动 ---------- */
 enterMenu('home');
-prepareFoley();
 </script>
 </body>
 </html>
