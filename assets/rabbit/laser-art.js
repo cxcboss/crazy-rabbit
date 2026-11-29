@@ -24,9 +24,9 @@ function prepareEyeRays(){
     resetEyeTrail();
     return;
   }
-  const m=_RH, sweepWidth=9.4*rabbit.size;
+  const m=_RH, sweepWidth=9.4*rabbit.size, pupil=HERO_MESH.eye;
   for(let eye=0;eye<2;eye++){
-    const side=eye*2-1,offset=eye*6,x=side*13.4,y=56.9,z=23.4;
+    const side=eye*2-1,offset=eye*6,x=side*pupil[0],y=pupil[1],z=pupil[2];
     const sx=m[0]*x+m[4]*y+m[8]*z+m[12], sy=m[1]*x+m[5]*y+m[9]*z+m[13], sz=m[2]*x+m[6]*y+m[10]*z+m[14];
     const ex=beam.bx+side*beam.uy*sweepWidth,ez=-(beam.by-side*beam.ux*sweepWidth);
     const ey=Math.min(sy,Math.max(12,sy-Math.hypot(ex-sx,ez-sz)*.21));

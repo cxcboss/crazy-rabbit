@@ -380,13 +380,15 @@ button{font-family:inherit;cursor:pointer}
   </div>
   <div id="achToast"></div>
 </div>
-<script src="assets/rabbit/face-paint.js"></script>
+<script src="assets/rabbit/fur-grain.js"></script>
+<script src="assets/rabbit/hero-mesh.js"></script>
+<script src="assets/rabbit/hero-render.js"></script>
 <script src="assets/audio/samples.js"></script>
 <script src="assets/audio/engine.js"></script>
 <script src="assets/rabbit/encounters.js"></script>
 <script src="assets/rabbit/power-ups.js"></script>
 <script src="assets/rabbit/encounter-art.js"></script>
-<script src="assets/rabbit/laser-art.js"></script>
+<script src="assets/rabbit/laser-art.js?v=hero-1"></script>
 <script id="street-rules">
 'use strict';
 // 地块、路缘和碰撞共享世界坐标。跨街的空隙在每个路口连续。
@@ -2178,10 +2180,10 @@ const LIT_FS = `#version 300 es
 precision highp float;
 in vec3 vLocal; in vec3 vN; in vec3 vW; in vec4 vCol; in vec2 vUV; flat in vec3 vP;
 uniform vec3 uEye, uL, uSun, uSky, uGnd, uFogCol; uniform vec2 uFog; uniform sampler2D uTex,uSigns; uniform float uGlow;
-uniform sampler2D uRabbitPaint,uRabbitFur; uniform vec4 uBib,uMark,uFacePose; uniform int uCoat;
+uniform sampler2D uRabbitFur; uniform vec4 uBib,uMark,uFacePose; uniform int uCoat;
 uniform vec3 uBlush,uInnerEar; uniform vec3 uOutline[6]; uniform vec4 uCutBounds;
 out vec4 o;
-`+BEAM_SPILL+`
+`+BEAM_SPILL+HERO_PIGMENT+`
 // Distance from a view ray to a piece of the rabbit silhouette, with a depth test.
 float reveal(vec3 ray, float depth, vec3 a, vec3 b, float radius){
   a-=uEye; b-=uEye;
@@ -2203,54 +2205,16 @@ void main(){
     if(mask>(bayer[cell.y*4+cell.x]+.5)/16.) discard;
   }
   vec3 N = normalize(vN); vec3 base = vCol.rgb;
+  bool hero=vP.z==-10.;
   bool ear=vP.z==-5. || vP.z==-6.;
   float velvet=0.,eyeInk=0.;
   if(vP.z<0.){
-    vec2 fibre=ear?vec2(vUV.x*3.7,vUV.y*.76):vLocal.xy*2.35+vLocal.z*vec2(.56,.31);
+    vec2 fibre=ear?vec2(vUV.x*3.7,vUV.y*.76):
+      hero?vLocal.xy*.087+vLocal.z*vec2(.038,.030):vLocal.xy*2.35+vLocal.z*vec2(.56,.31);
     velvet=texture(uRabbitFur,fibre).r-.5;
   }
-  if(vP.z==-3.){
-    vec2 face=vLocal.xy;
-    float front=smoothstep(.04,.49,vLocal.z);
-    float cream=(1.-smoothstep(-.40,.11,face.y-.12*exp(-8.*face.x*face.x)))*front;
-    base=mix(base,uBib.rgb,.83*cream);
-    if(uCoat==1){
-      float blaze=.14+.11*smoothstep(-.25,.9,face.y)+.04*sin(face.y*4.);
-      float cap=smoothstep(-.41,-.29,face.y+.22*abs(face.x))*smoothstep(blaze-.04,blaze+.06,abs(face.x+.035));
-      base=mix(base,uMark.rgb,mix(1.,cap,front));
-    }else if(uCoat==2){
-      float stripe=(1.-smoothstep(.12,.23,abs(face.x-.035*sin(face.y*5.))))*smoothstep(-.35,.18,face.y);
-      base=mix(base,uBib.rgb,stripe*front);
-    }else if(uCoat==3){
-      float point=exp(-dot((face-vec2(0.,-.12))*vec2(3.5,3.7),(face-vec2(0.,-.12))*vec2(3.5,3.7)));
-      base=mix(base,uMark.rgb,.86*point*front);
-    }
-    vec2 cheek=(vec2(abs(face.x),face.y)-vec2(.68,-.25))/vec2(.30,.24);
-    base=mix(base,uBlush,.59*exp(-dot(cheek,cheek)*1.6)*front);
-    // Project the eye and muzzle paint from the front sculpt. The relief and silhouette are real geometry.
-    vec2 expression=face;
-    if(abs(face.x)>.24){
-      float openEye=face.x<0.?uFacePose.x:uFacePose.y;
-      expression.y=.14+(face.y-.14+(abs(face.x)-.44)*uFacePose.w)/max(.065,openEye);
-    }
-    vec2 pixel=vec2(128.+169.*expression.x,68.-126.*expression.y);
-    if(front>.05 && all(greaterThan(pixel,vec2(1.))) && all(lessThan(pixel,vec2(255.,127.)))){
-      vec4 paint=texture(uRabbitPaint,pixel/vec2(256.,128.));
-      if(uCoat==3 && abs(face.x)<.17)paint.rgb*=vec3(.77,.71,.70);
-      base=mix(base,paint.rgb,paint.a*front);
-      eyeInk=paint.a*front*step(.24,abs(face.x));
-    }
-    if(uFacePose.z>.04){
-      vec2 mouth=(face-vec2(0.,-.27))/vec2(.105,.085*uFacePose.z);
-      float opening=1.-smoothstep(.75,1.,dot(mouth,mouth));
-      base=mix(base,mix(vec3(.39,.18,.17),vec3(.87,.48,.44),smoothstep(.12,.8,-mouth.y)),opening*front);
-    }
-  }else if(vP.z==-7.){
-    float bib=1.-smoothstep(.63,1.10,length((vLocal.xy-vec2(0.,.07))*vec2(1.17,.97)));
-    base=mix(base,uBib.rgb,.87*bib*smoothstep(.15,.86,vLocal.z));
-    if(uCoat==1)base=mix(base,uMark.rgb,1.-smoothstep(-.56,-.17,vLocal.z+.12*vLocal.y));
-    float neckShade=smoothstep(.12,.90,vLocal.y);
-    base*=vec3(1.)-neckShade*vec3(.14,.19,.21);
+  if(hero){
+    base=heroPigment(vLocal,base,eyeInk);
   }else if(ear){
     float t=vUV.x,along=(t-.43)/.425;
     if(uCoat==1)base=uMark.rgb;
@@ -2259,11 +2223,6 @@ void main(){
     float pad=(1.-smoothstep(.66,1.09,contour))*step(0.,vUV.y);
     vec3 pink=vP.z==-6.?vec3(1.,.64,.34):uInnerEar;
     base=mix(base,pink*(.86+.14*smoothstep(.50,1.,contour)),pad);
-  }else if(vP.z==-8.){
-    if(uCoat==3)base=mix(base,uMark.rgb,.83*smoothstep(-.38,.63,vLocal.z));
-    float groove=abs(abs(vLocal.x)-.31+.07*vLocal.y);
-    float toes=(1.-smoothstep(.018,.09,groove))*smoothstep(.34,.88,vLocal.z)*smoothstep(-.58,.16,vLocal.y);
-    base*=1.-.085*toes;
   }
   float glow = 0.0;
   if(vP.z>=10.0){
@@ -2284,7 +2243,11 @@ void main(){
     vec3 softLight=bounce*.53+mix(uSun,vec3(1.,.96,.94),.56)*(.17+.49*wrap);
     float fibres=pow(1.-max(dot(N,V),0.),2.2);
     col=base*softLight*(1.+velvet*.33*(1.-eyeInk)) + fibres*.075*vec3(1.,.90,.85);
-    col=mix(col,base,.48*eyeInk);
+    if(hero){
+      col*=.63+.37*vUV.x;
+      col+=fibres*.034*vec3(.97,.83,.78);
+    }
+    col=mix(col,base,.62*eyeInk);
   }
   col = mix(col, base, max(vP.x, glow));
   if(vP.z == -2. || vP.z == -6.) col+=vec3(1.0,.63,.17)*pow(1.0-max(dot(N,V),0.0),2.2)*.9;
@@ -2448,6 +2411,7 @@ precision highp float;
 in vec4 vC; out vec4 o; void main(){ o = vC; }`;
 const progLit = mkProg(LIT_VS, LIT_FS, 'lit'), progShd = mkProg(SHD_VS, SHD_FS, 'shadow'), progGrd = mkProg(GRD_VS, GRD_FS, 'ground'),
   progSky = mkProg(SKY_VS, SKY_FS, 'sky'), progFlat = mkProg(FLAT_VS, FLAT_FS, 'flat');
+initHeroModel();
 
 /* ---------- 几何体 ---------- */
 function buildMesh(pos, nor, side, uv, idx) {
@@ -2471,45 +2435,6 @@ function sphereMesh(lat, lon) {
     if(i<lat-1)idx.push(b,b+1,a+1);
   }
   return buildMesh(pos, nor, side, uv, idx);
-}
-// Sculpt in head/body space once. A continuous surface carries the cheeks, eye sockets and muzzle.
-function rabbitSurface(head,latitude,longitude){
-  const y=Math.cos(latitude), ring=Math.sin(latitude);
-  let x=ring*Math.cos(longitude), z=ring*Math.sin(longitude);
-  if(head){
-    x*=1-.19*y+.045*Math.exp(-((y+.36)**2)/.075);
-    const front=Math.max(0,z);
-    const cheek=Math.exp(-((Math.abs(x)-.64)**2)/.14-((y+.28)**2)/.13);
-    const muzzle=Math.exp(-((Math.abs(x)-.15)**2)/.048-((y+.20)**2)/.052);
-    const nose=Math.exp(-(x*x)/.010-((y+.06)**2)/.011);
-    const socket=Math.exp(-((Math.abs(x)-.46)**2)/.056-((y-.14)**2)/.083);
-    z=z*(1-.09*y)+front*(.11*cheek+.155*muzzle+.14*nose-.048*socket);
-    return [x,y,z];
-  }
-  // The shoulder flows into a full rabbit haunch and narrows underneath the feet.
-  x*=1-.26*y;
-  z=z*(1-.17*y)-.15*(1-y*y);
-  return [x,y,z];
-}
-function rabbitMesh(head){
-  const lat=head?48:30, lon=head?72:48, pos=[],nor=[],side=[],uv=[],idx=[],delta=.001;
-  for(let i=0;i<=lat;i++)for(let j=0;j<=lon;j++){
-    const t=Math.PI*i/lat,a=TAU*j/lon;
-    pos.push(...rabbitSurface(head,t,a));side.push(0);uv.push(j/lon,i/lat);
-    if(i===0 || i===lat)nor.push(0,i===0?1:-1,0);
-    else{
-      const left=rabbitSurface(head,t,a-delta),right=rabbitSurface(head,t,a+delta);
-      const top=rabbitSurface(head,t-delta,a),bottom=rabbitSurface(head,t+delta,a);
-      const du=right.map((v,k)=>v-left[k]),dv=bottom.map((v,k)=>v-top[k]);
-      const nx=du[1]*dv[2]-du[2]*dv[1],ny=du[2]*dv[0]-du[0]*dv[2],nz=du[0]*dv[1]-du[1]*dv[0];
-      const length=Math.hypot(nx,ny,nz);nor.push(nx/length,ny/length,nz/length);
-    }
-    if(i<lat && j<lon){
-      const first=i*(lon+1)+j,next=first+lon+1;
-      idx.push(first,next,first+1,next,next+1,first+1);
-    }
-  }
-  return buildMesh(pos,nor,side,uv,idx);
 }
 function capsuleMesh(hl, lon) {                       // 轴向 Y；顶/底半球 side=±1，着色器里按 iP.x 拉长
   const pos = [], nor = [], side = [], uv = [], idx = [], rings = [];
@@ -2735,32 +2660,18 @@ const shopSigns=mkTex(g=>{
     g.restore();
   });
 },1024,256);
-const rabbitPaint=gl.createTexture(),rabbitFur=gl.createTexture(),paintImage=new Image();
-for(const texture of [rabbitPaint,rabbitFur]){
-  gl.bindTexture(gl.TEXTURE_2D,texture);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([128,128,128,0]));
-  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-}
+const rabbitFur=gl.createTexture(),paintImage=new Image();
+gl.bindTexture(gl.TEXTURE_2D,rabbitFur);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([128,128,128,255]));
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
 paintImage.onload=()=>{
-  // Keep the eyelid alpha and the repeating tuft sample in independent mip chains.
-  // Packing them in one source also works for a game opened directly from disk.
-  const tile=document.createElement('canvas');
-  function upload(texture,y,width,height,wrap){
-    tile.width=width;tile.height=height;
-    tile.getContext('2d').drawImage(paintImage,0,y,width,height,0,0,width,height);
-    gl.bindTexture(gl.TEXTURE_2D,texture);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,tile);
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);
-  }
-  gl.activeTexture(gl.TEXTURE2);upload(rabbitPaint,0,256,128,gl.CLAMP_TO_EDGE);
-  gl.activeTexture(gl.TEXTURE3);upload(rabbitFur,128,64,64,gl.REPEAT);
+  gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,rabbitFur);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,paintImage);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.activeTexture(gl.TEXTURE0);
 };
-paintImage.src=rabbitPaintURL;
+paintImage.src=rabbitFurURL;
 let texWin = TEXS[0];
 
 /* ---------- 相机 ---------- */
@@ -2787,7 +2698,7 @@ function framePreview(focal,pitch){
         radii.set(y,Math.max(radii.get(y)||0,radius));
       }
     }
-    const profile=[[28,-2],[35,14],[37,39],[45,62],[42,84],[23,102]];
+    const profile=[[29,-1],[41,19],[42,40],[47,67],[39,91],[22,107]];
     for(const [y,r] of radii) profile.push([r+5,y-5],[r+5,y+11]);
     Object.assign(previewBounds,{skin:PREV_SKIN,length,profile});
   }
@@ -2893,7 +2804,7 @@ function rgb(hex) {
 }
 const c3 = hex => rgb(hex).slice(0, 3);
 const hashN = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
-const BB = { head:mkBatch(rabbitMesh(true),1), torso:mkBatch(rabbitMesh(false),1), sph: mkBatch(meshSphereLo, 1400), cap: mkBatch(meshCapsuleLo, 1400), sphHi: mkBatch(meshSphere, 80), capHi: mkBatch(meshCapsule, 20), bld: mkBatch(meshBox, 180), box: mkBatch(meshBox, 1200), drum:mkBatch(curvedBuildingMesh(false),140), vault:mkBatch(curvedBuildingMesh(true),100) };
+const BB = { sph: mkBatch(meshSphereLo, 1400), cap: mkBatch(meshCapsuleLo, 1400), sphHi: mkBatch(meshSphere, 80), capHi: mkBatch(meshCapsule, 20), bld: mkBatch(meshBox, 180), box: mkBatch(meshBox, 1200), drum:mkBatch(curvedBuildingMesh(false),140), vault:mkBatch(curvedBuildingMesh(true),100) };
 const emptyVAO = gl.createVertexArray();
 const groundVAO = gl.createVertexArray(), groundBuf = gl.createBuffer();
 gl.bindVertexArray(groundVAO); gl.bindBuffer(gl.ARRAY_BUFFER, groundBuf);
@@ -3383,7 +3294,7 @@ function drawStreetProps(){
 const outlineTargets=new Float32Array(18);
 function setLitUniforms(p) {
   if(!p.samplersReady){
-    for(const [unit,texture,sampler] of [[1,shopSigns,'uSigns'],[2,rabbitPaint,'uRabbitPaint'],[3,rabbitFur,'uRabbitFur']]){
+    for(const [unit,texture,sampler] of [[1,shopSigns,'uSigns'],[2,rabbitFur,'uRabbitFur']]){
       gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);gl.uniform1i(uloc(p,sampler),unit);
     }
     gl.activeTexture(gl.TEXTURE0);gl.uniform1i(uloc(p,'uTex'),0);p.samplersReady=true;
@@ -3472,16 +3383,18 @@ function renderGL() {
   // 受光物体
   gl.useProgram(progLit); setLitUniforms(progLit);setLaserLight(progLit);
   for(const batch of [BB.bld,BB.drum,BB.vault,BB.box])drawBatch(batch,true,reuseBuildings?batch.buildingCount:0);
-  drawBatch(BB.cap); drawBatch(BB.sph); drawBatch(BB.capHi); drawBatch(BB.sphHi); drawBatch(BB.torso);drawBatch(BB.head);
-  if (typeof drawEarsGL === 'function') drawEarsGL(false);
+  drawBatch(BB.cap); drawBatch(BB.sph); drawBatch(BB.capHi); drawBatch(BB.sphHi);
+  if(typeof drawEarsGL==='function')drawEarsGL(false);
+  drawHeroModel(false,T);
   if(studio){gl.bindVertexArray(null);return;}
   // 地面投影阴影（模板缓冲保证重叠处不叠黑）
   gl.useProgram(progShd); gl.uniformMatrix4fv(uloc(progShd, 'uVP'), false, VP); gl.uniform3fv(uloc(progShd, 'uL'), SUN);
   if(progShd.theme!==T){gl.uniform4fv(uloc(progShd,'uShadowCol'),T.shadow);progShd.theme=T;}
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
   gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
-  drawBatch(BB.bld,false); drawBatch(BB.drum,false); drawBatch(BB.vault,false); drawBatch(BB.cap,false); drawBatch(BB.sph,false); drawBatch(BB.capHi,false); drawBatch(BB.sphHi,false); drawBatch(BB.torso,false);drawBatch(BB.head,false);
-  if (typeof drawEarsGL === 'function') drawEarsGL(true);
+  drawBatch(BB.bld,false); drawBatch(BB.drum,false); drawBatch(BB.vault,false); drawBatch(BB.cap,false); drawBatch(BB.sph,false); drawBatch(BB.capHi,false); drawBatch(BB.sphHi,false);
+  if(typeof drawEarsGL==='function')drawEarsGL(true);
+  drawHeroModel(true,T);
   gl.disable(gl.STENCIL_TEST);
   if (typeof drawSwooshGL === 'function') drawSwooshGL();
   drawEyeLaserGL();
@@ -3710,10 +3623,9 @@ function applySkin(id){
   coatPattern=coatPatterns[currentCoat.pattern] || 0;
 }
 const petalPink=rgb('#fda8b9'), pollen=rgb('#ffd36c');
-const _pawLocal=new Float32Array(16), _pawWorld=new Float32Array(16);
 const _RW0=new Float32Array(16), _RW=new Float32Array(16), _RH=new Float32Array(16);
 const _XT=new Float32Array(16), _XT2=new Float32Array(16);
-let _rz=0, _bobY=0;
+let _rz=0;
 
 /* 局部变换：绕枢轴 (0,py,pz) 依次 roll(z)→pitch(x)→yaw(y) 旋转，再平移 (tx,ty,tz)；用来给"头"单独一个矩阵 */
 function xf(M, py, pz, rx, ry, rz, tx, ty, tz) {
@@ -3817,11 +3729,10 @@ function pushRabbit() {
   }
   if (SK.dash > 0) bodyPhi += 0.5;
   sqy-=r.spring;sqx+=r.spring*.54;hopY+=Math.max(0,-r.spring)*17;
-  _bobY = hopY;
   const sway=spinning?0:shuffle*3.3;
   const bump=r.bumpPose*r.spring, facingWall=r.bumpX*Math.sin(r.yaw)+r.bumpY*Math.cos(r.yaw);
   const along=facingWall*facingWall, baseWidth=sqx*(1+.06*joyP);
-  const formScale=1.29*r.size;
+  const formScale=1.23*r.size;
   setW(_RW0,r.x+jx+sway*Math.cos(r.yaw),_rz+hopY,-r.y+sway*Math.sin(r.yaw),Math.PI-r.yaw+RA.spin,bodyPhi,14*r.size,(baseWidth-bump*(1-along))*formScale,(sqy*breathe+bump*.66)*formScale,(baseWidth-bump*along)*formScale);
   if (Math.abs(RA.roll) > 1e-3) mmul(_RW, _RW0, xf(_XT, 20, 0, 0, 0, RA.roll, 0, 0, 0)); else _RW.set(_RW0);
   /* 头：绕脖子转动（看人 / 落地点头 / 歪头 / 发抖） */
@@ -3836,14 +3747,16 @@ function pushRabbit() {
     const glance=Math.atan2(Math.sin(cameraSide),Math.cos(cameraSide));
     headYaw+=(clamp(glance,-1.08,1.08)-headYaw)*moment.strength*.88;
   }
-  mmul(_RH, _RW, xf(_XT2, 30, 0, headPit, headYaw, headRoll, 0, 0, 0));
-  const B=_RW,Hh=_RH;
-  const compact=currentCoat.ears==='lop'?1:currentCoat.ears==='tall'?-.65:currentCoat.ears==='perky'?.35:0;
+  const neck=HERO_MESH.neck;
+  const headPose=xf(_XT2,neck[1],neck[2],headPit,headYaw,headRoll,0,0,0);
+  heroJoints.set(headPose,16);
+  mmul(_RH,_RW,headPose);
+  const Hh=_RH;
   // 头骨上的绑定点供下一帧物理使用。局部保存，转身或旋风不会留下上一帧的世界朝向。
   const jointYaw=r.yaw-r.twirl, jc=Math.cos(jointYaw), js=Math.sin(jointYaw);
   for(let i=0;i<2;i++){
     const side=i?1:-1,low=hangsLow(currentCoat.ears,side);
-    const localX=side*(low?4.8:12.4),localY=(low?65.5:67)-2.4*compact,localZ=low?2.5:-2.5;
+    const localX=side*(low?7.3:11.8),localY=low?76.2:77.5,localZ=low?4.6:.4;
     const dx=Hh[0]*localX+Hh[4]*localY+Hh[8]*localZ+Hh[12]-r.x;
     const dy=-(Hh[2]*localX+Hh[6]*localY+Hh[10]*localZ+Hh[14])-r.y;
     earJoints[i].x=dx*jc-dy*js;earJoints[i].y=dx*js+dy*jc;
@@ -3851,58 +3764,61 @@ function pushRabbit() {
   }
 
   for(const ear of ears) anchorEar(ear);
-  pushSphere(BB.torso,B,0,21.1-1.4*compact,-2.65,19.1+2.6*compact,20.8-1.8*compact,18.0+1.1*compact,FUR,.025,0,-7);
-  pushSphere(BB.head,Hh,0,54-2.4*compact,3,28.9+2.3*compact,22+.6*compact,21.8+.5*compact,FUR,.025,0,-3);
   const kick=inAir?1-sstep(.45,1,tAir):0;
-  pushSphere(S,B,Math.sin(gtime*3.2)*.7-shuffle*2.7,14+4.5*kick*stride,-20.5,6.8,7.0,7.1,BIB,.035);
-
-  for(const side of [-1,1]){
-    const stepSide=side*lead;
-    const liftPaw=stepSide>0?h:Math.sin(Math.PI*sstep(.32,.91,u));
+  const shoveAge=SHOVE_CD-r.shoveCD;
+  const thrust=r.shoveCD>0?sstep(0,.055,shoveAge)*(1-sstep(.08,.25,shoveAge)):0;
+  for(const limb of heroLimbs){
+    const side=limb.side, stepSide=side*lead;
     const swing=side*Math.sin(r.gait*Math.PI+.30)*stride;
-    let hx=side*(4.9+2.8*stride+1.7*Math.abs(swing));
-    let hy=25.4+6*swing+3*stride, hz=18.2+8.5*swing;
-    let fy=4.7+(5+stepSide*2.8)*liftPaw*stride;
-    let fz=7.3+(-12*kick+stepSide*10*liftPaw+5*landing)*stride;
-    if(SK.h>0){
-      hx=side*(10+12*lift);hy=27+7*lift;hz=17+5*lift;
-      fy=7+10*lift;fz=8+side*4*lift-6*lift;
-    }else if(spinning){
-      const leading=side===r.spinDir;
-      hx=side*(leading?25:18);hy=leading?36:26;hz=leading?11:13;
-      fy=leading?5:11;fz=leading?10:-3;
-    }else if(mood==='wail'){
-      hx=side*20+Math.sin(liftT*13+side)*3;hy=39+Math.sin(liftT*9+side)*4;hz=12;
-      fy=9+Math.sin(liftT*11+side)*3;
-    }else if(mood==='panic'){
-      hx=side*16;hy=37;hz=15;
-    }else if(mood==='worry'){
-      hx=side*4.8;hy=25;hz=18.7;
-    }else if(posing && side>0){
-      const hello=sstep(.22,.91,Math.sin(gtime*2.2));
-      hx=5.7+hello*9;hy=26.2+hello*7;hz=17.9+hello*1.4;
+    if(limb.kind==='arm'){
+      let x=side*(20.9+2.0*stride+2.5*Math.abs(swing));
+      let y=21.8+4.7*Math.max(0,-swing), z=8.8-11*swing, pitch=-.42*swing;
+      if(SK.h>0){
+        x=side*(21.2+5.8*lift);y=26.5+8.7*lift;z=12+2.8*lift;pitch=-.49*lift;
+      }else if(spinning){
+        const leading=side===r.spinDir;
+        x=side*(leading?29.5:25.7);y=leading?35.4:30.2;z=leading?12.6:9.8;pitch=-.46;
+      }else if(thrust>0 || SK.dash>0){
+        const reach=Math.max(thrust,SK.dash>0?.65:0);
+        x=side*(20.9-3.6*reach);y+=9.0*reach;z+=13.5*reach;pitch=-.75*reach;
+      }else if(mood==='wail'){
+        x=side*25+Math.sin(liftT*13+side)*2.5;y=38+Math.sin(liftT*9+side)*5;z=10;pitch=-.68;
+      }else if(mood==='panic' || mood==='worry'){
+        x=side*17.2;y=mood==='panic'?36.5:28;z=16.5;pitch=-.57;
+      }else if(posing && side>0){
+        const hello=sstep(.24,.92,Math.sin(gtime*2.1));
+        x=20.9+3.9*hello;y=21.8+18.5*hello;z=8.8+6.0*hello;pitch=-1.18*hello;
+      }
+      poseHeroLimb(limb,x,y,z,pitch);
+    }else{
+      const arch=stepSide>0?h:Math.sin(Math.PI*sstep(.32,.91,u));
+      let x=side*(11.2+1.4*stride),y=5.45+arch*(6.4+stepSide*2.4)*stride;
+      let z=4.4+((stepSide*12.0)*arch-7.0*kick+4.5*landing)*stride;
+      let pitch=(.46*kick-.36*landing)*stride;
+      if(SK.h>0){
+        x=side*(11.2+2.1*lift);y=7.9+6.4*lift;z=8.1+side*4.5*lift;pitch=-.54*lift;
+      }else if(spinning){
+        const leading=side===r.spinDir;
+        y=leading?5.1:10.8;z=leading?9.6:-3.5;pitch=leading?-.14:.56;
+      }else if(lifted){
+        y=8.4+Math.sin(liftT*11+side)*3.6;z=4.4+Math.cos(liftT*11+side)*4.7;pitch=.32;
+      }
+      poseHeroLimb(limb,x,y,z,pitch);
     }
-    const dx=hx-side*12.1,dy=hy-32,dz=hz-5.2;
-    setW(_pawLocal,(side*12.1+hx)/2,(32+hy)/2,(5.2+hz)/2,
-      Math.atan2(dx,dz),Math.atan2(Math.hypot(dx,dz),dy),0,1,1,1);
-    mmul(_pawWorld,B,_pawLocal);
-    pushSphere(S,_pawWorld,0,0,0,5.5,Math.hypot(dx,dy,dz)/2+3.0,5.5,coatPattern===3?COAT_MARK:FUR,.035);
-    const footPitch=(.45*kick-.24*landing)*stride;
-    const foot=mmul(_pawWorld,B,xf(_XT,fy,fz,footPitch,0,0,0,0,0));
-    pushSphere(S,foot,side*9.1,fy,fz,7.9,4.9,10.2,FUR,.03,0,-8);
   }
-  const eyes=mood==='wail'?.13:mood==='panic'?1.14:mood==='worry'?1.05:1;
-  const wink=spinning && Math.sin(r.twirl*.68)>.56;
-  facePose[0]=blink*eyes*(wink && r.spinDir<0?.16:1);
-  facePose[1]=blink*eyes*(wink && r.spinDir>0?.16:1);
-  facePose[2]=mood==='panic'?.95:mood==='wail'?.79:r.rage>0?.55:spinning?.42:mood==='grin' && !posing?.28:0;
-  facePose[3]=r.rage>0?.40:spinning?.26:mood==='worry'?-.27:0;
+  const eyes=mood==='wail'?.10:mood==='panic'?1.13:mood==='worry'?1.05:r.laser>0?.85:1;
+  const wink=spinning && r.laser<=0 && Math.sin(r.twirl*.68)>.66;
+  const openness=(r.laser>0?1:blink)*eyes;
+  facePose[0]=openness*(wink && r.spinDir<0?.18:1);
+  facePose[1]=openness*(wink && r.spinDir>0?.18:1);
+  facePose[2]=mood==='panic'?.89:mood==='wail'?.91:r.rage>0?.63:spinning?.39:winning?.48:mood==='grin'?(posing?.07:.22):0;
+  facePose[3]=r.rage>0?.78:r.laser>0?.52:spinning?.47:mood==='worry'?-.51:0;
   if(currentCoat.pattern==='flower'){
     for(let i=0;i<5;i++){
       const angle=i*TAU/5+.23;
-      pushSphere(S,Hh,-14.6+Math.cos(angle)*3.1,68+Math.sin(angle)*3.1,14.5,2.6,2.7,1.35,petalPink,.1);
+      pushSphere(S,Hh,-14.6+Math.cos(angle)*3.1,73+Math.sin(angle)*3.1,14.9,2.6,2.7,1.35,petalPink,.1);
     }
-    pushSphere(S,Hh,-14.6,68,15.5,1.7,1.7,1.2,pollen,.12);
+    pushSphere(S,Hh,-14.6,73,16,1.7,1.7,1.2,pollen,.12);
   }
   drawingRabbit=false;
 }
