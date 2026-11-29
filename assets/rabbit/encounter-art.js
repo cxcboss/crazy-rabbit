@@ -2,10 +2,6 @@
 
 const encounterMatrix=new Float32Array(16), gateMatrix=new Float32Array(16);
 const meshCircle=Array.from({length:9},(_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)]);
-const cueColors={
-  wood:[.98,.73,.42,.78],lure:[.83,.58,.98,.83],plate:[.38,.91,.77,.80],
-  ram:[1,.56,.44,.83],prop:[.95,.71,.42,.77]
-};
 const pickupColors={
   coin:'#ffd77a',carrot:'#ffb069',rage:'#ff805e',laser:'#fb96c7',heal:'#9cf0bc'
 };
@@ -21,19 +17,20 @@ function sceneryRod(matrix,ax,ay,az,bx,by,bz,r,color,emission=0){
 function nearWorld(x,y,xr=470,yr=770){
   return Math.abs(x-camX)<xr && y>camY-420 && y<camY+yr;
 }
-function pushRangedGear(p,m){
+function pushRangedGear(p,m,hx,hy,hz){
   const bulk=rgb('#25435a'), trim=rgb(p.type===7?'#d1aaf3':'#edbe77');
   if(p.type===7){
-    sceneryRod(m,8,31,7,12,53,8,1.5,bulk);
+    const x=hx+4,y=hy+18,z=hz+1;
+    sceneryRod(m,hx,hy,hz,x,y,z,1.5,bulk);
     for(let i=0;i<8;i++){
       const a=meshCircle[i],b=meshCircle[i+1];
-      sceneryRod(m,12+a[0]*8,53+a[1]*8,8,12+b[0]*8,53+b[1]*8,8,1.05,trim);
+      sceneryRod(m,x+a[0]*8,y+a[1]*8,z,x+b[0]*8,y+b[1]*8,z,1.05,trim);
     }
-    sceneryRod(m,5,53,8,19,53,8,.65,trim);
+    sceneryRod(m,x-7,y,z,x+7,y,z,.65,trim);
   }else{
-    sceneryBall(m,8,34,12,5.1,4.5,8,bulk);
-    sceneryBall(m,8,34,18,4.4,4.1,2.6,trim,.28);
-    sceneryBall(m,8,34,7,5,4.6,3,trim);
+    sceneryBall(m,hx,hy+2,hz+4.5,5.1,4.5,8,bulk);
+    sceneryBall(m,hx,hy+2,hz+11,4.4,4.1,2.6,trim,.28);
+    sceneryBall(m,hx,hy+2,hz-1,5,4.6,3,trim);
   }
 }
 function pushKit(x,y,z,yaw,variety,phase,time=2){
@@ -63,7 +60,7 @@ function pushKit(x,y,z,yaw,variety,phase,time=2){
 function drawCage(cage){
   const {style,hp,swing}=cage, m=encounterMatrix;
   const steel=rgb(style.kind==='wood'?'#76543a':'#36455c'), paint=rgb(style.color), latch=rgb('#ffdc8b');
-  const base=style.kind==='ram'?28:25,h=style.height, back=-21,front=21;
+  const base=style.halfWidth,h=style.height, back=-21,front=21;
   const bump=cage.mark*.19*Math.sin(cage.mark*49);
   setW(m,cage.x,0,-cage.y,0,bump,12,1,1,1);
   sceneryBox(m,0,4,0,base*2+8,8,50,steel);
@@ -77,41 +74,36 @@ function drawCage(cage){
     for(const z of [-11,0,11])sceneryBox(m,x,h*.49,z,3,h-17,3,paint);
   }
   for(const x of [-14,0,14])sceneryBox(m,x,h*.49,back,3,h-12,3,paint);
-  if(style.kind==='lure'){
+  if(style.kind==='iron'){
     sceneryBox(m,0,h+2,0,25,6,23,steel);
     sceneryBall(m,0,h+7,0,7,4,7,paint,.21);
-  }else if(style.kind==='plate'){
+  }else if(style.kind==='mint'){
     sceneryBox(m,0,h+1,0,base*2+8,3,18,steel);
     sceneryBall(m,0,h+4,0,4,3.5,4,paint,.48);
-  }else if(style.kind==='ram'){
+  }else if(style.kind==='heavy'){
     sceneryBox(m,0,h,0,base*2+4,5,18,steel);
     for(const x of [-14,0,14])sceneryBox(m,x,h+3,6,7,4,6,paint);
   }
   const door=gateMatrix;
-  const angle=hp<1?-1.7*sstep(0,1,swing):0;
+  const angle=hp<1?1.7*sstep(0,1,swing):0;
   setW(door,cage.x-base+3,0,-cage.y+front+2,angle,bump,12,1,1,1);
   const span=2*base-6;
   sceneryBox(door,span/2,13,0,span,4,4,paint);
   sceneryBox(door,span/2,h-10,0,span,4,4,paint);
-  for(let i=0;i<=4;i++)sceneryBox(door,i*span/4,h*.5,0,style.kind==='ram'?4:3,h-19,3,paint);
-  if(style.kind==='ram'){
+  for(let i=0;i<=4;i++)sceneryBox(door,i*span/4,h*.5,0,style.kind==='heavy'?4:3,h-19,3,paint);
+  if(style.kind==='heavy'){
     sceneryRod(door,2,15,2,span-2,h-14,2,2.1,steel);
     sceneryRod(door,2,h-14,2,span-2,15,2,2.1,steel);
   }
   if(hp){
-    sceneryBox(door,span*.66,h*.47,3,12,12,5,steel);
-    sceneryBall(door,span*.66,h*.47,6,style.kind==='lure'?6:3.7,style.kind==='lure'?6:3.7,1.9,latch,.47);
-    if(style.kind==='lure')sceneryBall(door,span*.66,h*.47,7.7,2.6,2.6,.9,steel);
-    if(style.kind==='wood' && hp<style.hits)sceneryRod(door,span*.61,h*.50,9,span*.74,h*.38,9,1.15,steel);
+    sceneryBox(door,span*.68,h*.47,3,13,14,5,steel);
+    sceneryBall(door,span*.68,h*.47,6,5.2,5.2,2.1,latch,.7);
+    sceneryBall(door,span*.68,h*.47,7.7,1.6,2.4,.85,steel);
   }
-  if(cage.plate){
-    const plate=cage.plate, active=!hp || cage.press>.08, light=rgb(active?'#a4f7c3':'#4ba6a2');
-    capsuleWorld(BB.cap,plate.x,1.4,-plate.y,cage.x,1.4,-cage.y,1.4,light,0,active?.45:.1);
-    pushBox(BB.box,plate.x,2,-plate.y,33,4,33,steel,false);
-    pushBox(BB.box,plate.x,active?3.6:5,-plate.y,26,4,26,light,false);
-    pushBox(BB.box,plate.x,active?5.7:7.1,-plate.y,9,.9,9,rgb('#e4f6c4'),false);
+  if(hp){
+    sceneryBall(m,0,h+3,8,7,4.5,7,rgb('#ff9b83'),.8);
+    pushKit(cage.x,cage.y-4,8+Math.sin(gtime*3+cage.variety)*2.1,Math.PI-.19,cage.variety,gtime*3);
   }
-  if(hp)pushKit(cage.x,cage.y,8+Math.sin(gtime*3+cage.variety)*1.5,Math.PI,cage.variety,gtime*3);
 }
 function drawSpecialProp(p,m,paint){
   const cream=rgb('#f1e1b1'), dark=rgb('#314457'), accent=rgb('#d89462');
@@ -145,6 +137,11 @@ function drawSpecialProp(p,m,paint){
     sceneryRod(m,0,8,0,0,32,0,9,paint);
     sceneryBall(m,0,35,0,10,5,10,paint);
     sceneryRod(m,-14,24,0,14,24,0,4.4,cream);
+  }
+  if(p.reward && !p.flight){
+    const y=p.def.height+4, glint=rgb(pickupColors[p.reward]);
+    sceneryBall(m,0,y,0,6.8,4.8,6.8,glint,.82);
+    sceneryBall(m,-1,y+2,2,2.4,1.8,2.4,rgb('#fff4df'),.9);
   }
 }
 function drawPropScar(p,m){
@@ -252,55 +249,37 @@ function drawEncounterModels(){
     }
   }
 }
-function drawEyeRays(){
-  if(!beam.on || state!=='play')return;
-  const base=rgb('#fa6caa'), core=rgb('#fff0d9'), transverseX=beam.uy*7*rabbit.size,transverseY=-beam.ux*7*rabbit.size;
-  for(const side of [-1,1]){
-    const eyeX=side*13.4,eyeY=56.9,eyeZ=22.4,m=_RH;
-    const x=m[0]*eyeX+m[4]*eyeY+m[8]*eyeZ+m[12];
-    const y=m[1]*eyeX+m[5]*eyeY+m[9]*eyeZ+m[13];
-    const z=m[2]*eyeX+m[6]*eyeY+m[10]*eyeZ+m[14];
-    const tx=beam.bx+side*transverseX*.36,tz=-(beam.by+side*transverseY*.36),endHeight=beam.z*.62;
-    capsuleWorld(BB.capHi,x,y,z,tx,endHeight,tz,3,base,.09,.88);
-    capsuleWorld(BB.capHi,x,y+.8,z,tx,endHeight+.8,tz,1.4,core,.17,1.15);
-    sceneryBall(m,eyeX,eyeY,eyeZ,2.1,2.1,2.1,core,.85);
-  }
-}
 function nearEncounterCue(){
-  let best=null, nearest=172*172;
+  let best=null, nearest=470*470;
+  const actionDistance=(CAGE_REACH+(rabbit.size-1)*25)**2;
+  const busy=moment.strength>.25 || (performance.now()<noticeUntil && noticePriority>=NOTICE.power);
   for(const cage of cages.values()){
     if(!cage.hp)continue;
     const d2=(cage.x-rabbit.x)**2+(cage.y-rabbit.y)**2;
-    if(d2<nearest){best=cage;nearest=d2;}
-  }
-  if(best)return best;
-  nearest=138*138;
-  for(const p of streetProps.values()){
-    if(p.flight || !p.special)continue;
-    const d2=(p.x-rabbit.x)**2+(p.y-rabbit.y)**2;
-    if(d2<nearest){best=p;nearest=d2;}
+    if(d2>=nearest || (busy && d2>actionDistance))continue;
+    const p=P(cage.x,cage.y,cage.style.height+20);
+    if(p.x<8 || p.x>w-8 || p.y<67 || p.y>h-118)continue;
+    if(Street.firstWall(rabbit,cage,0))continue;
+    best={cage,x:p.x,y:p.y,close:d2<=actionDistance};
+    nearest=d2;
   }
   return best;
 }
-function encounterCallout(label,detail,x,y,color){
-  const main=labelSprite(label,color),sub=labelSprite(detail,'#fff2d5');
-  const width=Math.max(main.width/LABEL_SIZE*14,sub.width/LABEL_SIZE*12)+11;
-  const left=clamp(x-width*.5,5,Math.max(5,w-width-5));
-  ctx.fillStyle='#19283aef';
-  ctx.beginPath();ctx.roundRect(left,y-24,width,39,8);ctx.fill();
-  ctx.strokeStyle='#fff4d56b';ctx.lineWidth=1;ctx.stroke();
-  paintLabel(label,color,left+width*.5,y-13,14);
-  paintLabel(detail,'#fff2d5',left+width*.5,y+3,12);
+function drawRescueSignal(cue){
+  const showAction=cue.close && (performance.now()>=noticeUntil || noticePriority<NOTICE.danger);
+  const width=108, height=showAction?51:33, center=clamp(cue.x,width*.5+6,w-width*.5-6);
+  const base=cue.y+(reducedMotion.matches?0:Math.sin(gtime*4)*2);
+  const pointer=clamp(cue.x,center-width*.5+11,center+width*.5-11);
+  ctx.fillStyle='#852e43';ctx.strokeStyle='#ffdfb6';ctx.lineWidth=2.4;ctx.lineJoin='round';
+  ctx.beginPath();ctx.roundRect(center-width*.5,base-height,width,height,11);ctx.stroke();ctx.fill();
+  ctx.beginPath();ctx.moveTo(pointer-6,base-1);ctx.lineTo(pointer,base+8);ctx.lineTo(pointer+8,base-1);
+  ctx.stroke();ctx.fill();
+  paintLabel('救救我！','#fff9e5',center,base-height+16,21);
+  if(showAction)paintLabel('推撞开门','#ffdfae',center,base-13,13);
 }
 function drawEncounterLabels(cue){
   if(state!=='play')return;
-  if(cue){
-    const a=P(cue.x,cue.y,(cue.style?.height||cue.def.height)+25);
-    if(a.x>-30 && a.x<w+30 && a.y>35 && a.y<h-37){
-      if(cue.style)encounterCallout(cue.style.title,cue.hp<cue.style.hits?cue.style.tip:cue.style.help,a.x,a.y,cue.style.color);
-      else encounterCallout(cue.def.shape==='shed'?'可拆小屋':cue.reward?'补给道具':'可破坏',cue.hp===cue.def.hits?'甩耳或推撞':'再撞一下',a.x,a.y,'#ffd798');
-    }
-  }
+  if(cue)drawRescueSignal(cue);
   for(const p of people){
     if(p.type!==4 || p.hp<=0 || !nearWorld(p.x,p.y,400,760))continue;
     const a=P(p.x,p.y,p.sc*57+p.z);

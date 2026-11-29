@@ -369,10 +369,10 @@ button{font-family:inherit;cursor:pointer}
       <h3>玩法</h3>
       <ul>
         <li>拖动左下摇杆，急转弯甩耳。也能从下半屏空地起拖。拐进横巷能绕楼，借墙反弹能接连击。</li>
-        <li>被围得越紧，移动越慢。右下点「旋风」清场，「推撞」能推球和撞开道具，上方释放已装备的特技。</li>
+        <li>点「旋风」清场，上方释放特技。看到「救救我！」就靠过去点「推撞」开笼。</li>
         <li>靠近胡萝卜即可拾取。连续拍飞会进入狂热，升级时选一张成长卡。</li>
         <li>遇到红色冲锋线就横移；持盾路人要绕到侧后方，或用旋风、特技破防。</li>
-        <li>笼边会提示开法。弹丸可用甩耳、旋风或金钟罩反弹，看到捕网先横移。</li>
+        <li>泡泡弹可用甩耳、旋风、推撞或金钟罩反弹。看到捕网先横移。</li>
         <li>闯关有三波。无尽从 2 分 30 秒起出现 Boss，此后每 90 秒再来一只。</li>
       </ul>
       <button class="btn red" id="helpClose">知道啦</button>
@@ -386,17 +386,18 @@ button{font-family:inherit;cursor:pointer}
 <script src="assets/rabbit/encounters.js"></script>
 <script src="assets/rabbit/power-ups.js"></script>
 <script src="assets/rabbit/encounter-art.js"></script>
+<script src="assets/rabbit/laser-art.js"></script>
 <script id="street-rules">
 'use strict';
 // 地块、路缘和碰撞共享世界坐标。跨街的空隙在每个路口连续。
 const Street = (() => {
-  const period=560, edge=850, cache=new Map();
+  const period=640, edge=1000, roadHalf=180, parallel=762, cache=new Map();
   let district=0;
   function setMap(map){ if(map!==district){district=map;cache.clear();} }
   function road(y){
     const p=district*.82;
     return {center:52*Math.sin(y*.004+p)+19*Math.sin(y*.009-p),
-      half:143+25*Math.cos(y*.0055+p)+11*Math.sin(y*.012-p)};
+      half:roadHalf+25*Math.cos(y*.0055+p)+11*Math.sin(y*.012-p)};
   }
   function buildings(row) {
     const cached=cache.get(row);
@@ -405,12 +406,12 @@ const Street = (() => {
     for(let slot=0;slot<2;slot++) for(const side of [-1,1]){
       const ordinal=row*4+slot*2+(side+1)/2, key=ordinal+district*7;
       const roll=(n)=>{const v=Math.sin(key*73.37+n*41.61+4.7)*43758.5453;return v-Math.floor(v);};
-      const y0=row*period+(slot?416+roll(1)*12:75+roll(1)*38);
-      const y1=row*period+(slot?485+roll(2)*22:285+roll(2)*19);
+      const y0=row*period+(slot?458+roll(1)*12:95+roll(1)*38);
+      const y1=row*period+(slot?542+roll(2)*22:285+roll(2)*19);
       const mid=(y0+y1)/2, limit=Math.max(...[y0,mid,y1].map(y=>{const r=road(y);return r.half+side*r.center;}));
-      const inner=limit+18+roll(3)*46,mainWidth=100+roll(4)*94;
+      const inner=limit+26+roll(3)*46,mainWidth=100+roll(4)*94;
       const terrace=slot===0 || roll(8)>.44;
-      const wing=terrace?Math.max(0,Math.min(532-inner-mainWidth,64+roll(9)*56)):0,outer=inner+mainWidth+wing;
+      const wing=terrace?Math.max(0,Math.min(parallel-132-inner-mainWidth,64+roll(9)*56)):0,outer=inner+mainWidth+wing;
       // Six architectural silhouettes cycle independently of wall and roof colours.
       const kind=((key*5+Math.floor(row/2)+6)%6+6)%6;
       lots.push({side,row,slot,kind,wing,paint:((key+Math.floor(roll(5)*3))%8+8)%8,accent:roll(6),scale:roll(7),
@@ -421,7 +422,7 @@ const Street = (() => {
       const key=row*17+(side>0?7:3)+district*5;
       if(((key%4)+4)%4===0)continue;
       const front=lots[side<0?0:1],offset=front.accent*72;
-      const inner=753+offset*.28, outer=inner+70+front.scale*21;
+      const inner=parallel+129+offset*.28, outer=inner+70+front.scale*21;
       lots.push({...front,wing:0,slot:2,kind:(front.kind+2)%6,paint:(front.paint+3)%8,
         x0:side<0?-outer:inner,x1:side<0?-inner:outer,
         y0:row*period+93+offset,y1:row*period+235+offset*1.6});
@@ -429,42 +430,44 @@ const Street = (() => {
     if(cache.size>64)cache.delete(cache.keys().next().value);
     cache.set(row,lots);return lots;
   }
-  function block(x,y,radius){
+  function block(x,y,radius,fixtures){
+    if(fixtures)for(const b of fixtures)if(x>b.x0-radius && x<b.x1+radius && y>b.y0-radius && y<b.y1+radius)return b;
     if(Math.abs(x)<65-radius || Math.abs(x)>edge+radius)return null;
     const first=Math.floor((y-radius)/period),last=Math.floor((y+radius)/period);
     for(let row=first;row<=last;row++) for(const b of buildings(row))
       if(x>b.x0-radius && x<b.x1+radius && y>b.y0-radius && y<b.y1+radius)return b;
     return null;
   }
-  function free(x,y,radius=15,out={}){
+  function free(x,y,radius=15,out={},fixtures){
     x = Math.max(-edge+radius, Math.min(edge-radius,x));
-    const b = block(x,y,radius);
+    const b = block(x,y,radius,fixtures);
     if(!b){out.x=x;out.y=y;return out;}
     const choices = [[b.x0-radius,y],[b.x1+radius,y],[x,b.y0-radius],[x,b.y1+radius]];
     choices.sort((a,c) => Math.hypot(a[0]-x,a[1]-y)-Math.hypot(c[0]-x,c[1]-y));
-    const clear=choices.find(([cx,cy])=>Math.abs(cx)<=edge-radius && !block(cx,cy,radius)) || [b.side<0?b.x1+radius:b.x0-radius,y];
+    const clear=choices.find(([cx,cy])=>Math.abs(cx)<=edge-radius && !block(cx,cy,radius,fixtures)) || [b.side<0?b.x1+radius:b.x0-radius,y];
     out.x=clear[0];out.y=clear[1];return out;
   }
   const moveEnd={x:0,y:0};
-  function move(p, dx, dy, radius) {
-    free(p.x,p.y,radius,p);
+  function move(p, dx, dy, radius, fixtures) {
+    free(p.x,p.y,radius,p,fixtures);
     const endX=Math.max(-edge+radius,Math.min(edge-radius,p.x+dx));
-    let nx=endX===p.x+dx?0:-Math.sign(dx), ny=0;
+    let nx=endX===p.x+dx?0:-Math.sign(dx), ny=0, blocker=null;
     dx=endX-p.x;
     // Sweep the full displacement first; the unused part can still slide along the contacted face.
     for(let pass=0;pass<2 && (dx || dy);pass++){
       const end=moveEnd;end.x=p.x+dx;end.y=p.y+dy;
-      const b=firstWall(p,end,radius);
+      const b=firstWall(p,end,radius,fixtures);
       if(!b){p.x=end.x;p.y=end.y;break;}
       const t=intercept(p,end,b,radius);
       p.x+=t*dx;p.y+=t*dy;
       const touchX=dx && Math.abs(p.x-(dx>0?b.x0-radius:b.x1+radius))<.001;
       const touchY=dy && Math.abs(p.y-(dy>0?b.y0-radius:b.y1+radius))<.001;
+      if((touchX || touchY) && !blocker)blocker=b;
       if(touchX){nx=-Math.sign(dx);dx=0;}else dx*=1-t;
       if(touchY){ny=-Math.sign(dy);dy=0;}else dy*=1-t;
       if(!touchX && !touchY) break;
     }
-    return {nx,ny};
+    return {nx,ny,blocker};
   }
   function clipEar(a,end,radius){
     const b=firstWall(a,end,radius);
@@ -484,10 +487,14 @@ const Street = (() => {
     if (dy) { const s=(b.y0-r-a.y)/dy, t=(b.y1+r-a.y)/dy; lo=Math.max(lo,Math.min(s,t)); hi=Math.min(hi,Math.max(s,t)); }
     return hi>lo+.00001 ? lo : Infinity;
   }
-  function firstWall(a,z,r) {
+  function firstWall(a,z,r,fixtures) {
     const minX=Math.min(a.x,z.x), maxX=Math.max(a.x,z.x);
-    if ((minX>-65+r && maxX<65-r) || minX>edge+r || maxX< -edge-r) return null;
     let first=null, nearest=Infinity;
+    if(fixtures)for(const b of fixtures){
+      const t=intercept(a,z,b,r);
+      if(t<nearest){nearest=t;first=b;}
+    }
+    if ((minX>-65+r && maxX<65-r) || minX>edge+r || maxX< -edge-r) return first;
     const minY=Math.min(a.y,z.y), maxY=Math.max(a.y,z.y);
     const begin=Math.floor((minY-r)/period), end=Math.floor((maxY+r)/period);
     for(let row=begin;row<=end;row++) for(const b of buildings(row)) {
@@ -517,7 +524,7 @@ const Street = (() => {
     }
     return target;
   }
-  return {period, edge, road, setMap, buildings, block, free, move, next, firstWall, clipEar};
+  return {period, edge, roadHalf, parallel, road, setMap, buildings, block, free, move, next, firstWall, clipEar};
 })();
 function pressureStage(t){return t<60?0:t<150?1:t<240?2:3;}
 function endlessPressure(t) {
@@ -674,12 +681,17 @@ window.addEventListener('keydown',e=>{
   else if(e.code==='KeyF' && !e.repeat)useShove();
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
+const STREET_CAMERA_YAW = .17;
+const viewInputCos = Math.cos(STREET_CAMERA_YAW), viewInputSin = Math.sin(STREET_CAMERA_YAW);
 function inputVec() {
-  if (joy.on) return [joy.x, joy.y];
-  let x = 0, y = 0;
-  if (keys.KeyA || keys.ArrowLeft) x -= 1; if (keys.KeyD || keys.ArrowRight) x += 1;
-  if (keys.KeyW || keys.ArrowUp) y -= 1; if (keys.KeyS || keys.ArrowDown) y += 1;
-  const d = Math.hypot(x, y); return d > 0 ? [x / d, y / d] : [0, 0];
+  let x = joy.x, y = joy.y;
+  if(!joy.on){
+    x=Number(Boolean(keys.KeyD || keys.ArrowRight))-Number(Boolean(keys.KeyA || keys.ArrowLeft));
+    y=Number(Boolean(keys.KeyS || keys.ArrowDown))-Number(Boolean(keys.KeyW || keys.ArrowUp));
+    if(x && y){x*=Math.SQRT1_2;y*=Math.SQRT1_2;}
+  }
+  // Keep movement aligned to the street view while a close-up is on screen.
+  return [x*viewInputCos+y*viewInputSin, y*viewInputCos-x*viewInputSin];
 }
 
 /* ========== 数据层：地图 / 关卡 / 皮肤 / 特技 / 升级 / 局内卡牌 / 成就 / 存档 ========== */
@@ -962,12 +974,15 @@ const EN=10, EL=12.25;
 const BODY_CLEARANCE=53, EAR_CLEARANCE=24;  // Includes the paws/ear width and projecting shop awnings.
 const ears=[-1,1].map(side=>({side,pts:Array.from({length:EN},()=>({x:0,y:0,h:0,px:0,py:0,sp:0,ux:0,uy:0,uh:1})),hist:[]}));
 const earJoints=[{x:16,y:-3,h:86},{x:-16,y:-3,h:86}];
-let people = [], parts = [], texts = [];
+let people = [], parts = [];
 
 function earBase(side) {
   const yaw=rabbit.yaw-rabbit.twirl, c=Math.cos(yaw),s=Math.sin(yaw),joint=earJoints[side>0?1:0];
-  return {x:rabbit.x+joint.x*c+joint.y*s,y:rabbit.y-joint.x*s+joint.y*c,h:joint.h};
+  const base={x:rabbit.x+joint.x*c+joint.y*s,y:rabbit.y-joint.x*s+joint.y*c,h:joint.h};
+  if(!PREV_SKIN && Street.block(base.x,base.y,earWallPadding()))Street.free(base.x,base.y,earWallPadding(),base);
+  return base;
 }
+function earWallPadding(){return EAR_CLEARANCE+18*(rabbit.size-1);}
 function earLinkLength() {
   return EL * rabbit.size * (PREV_SKIN ? earScaleFor(skinOf(PREV_SKIN).perk) : PERK.earLen);
 }
@@ -992,7 +1007,6 @@ function trySpin(){
   r.lastSpinDir=r.spinDir;r.turnMemory=0;r.spinSpan=PERK.spinT;
   r.spin=r.spinSpan;r.spinCD=PERK.spinCD;
   sfx.spin(r.spinDir);
-  addText('旋风！',r.x,r.y,60,'#ffe44d',1.3);
 }
 
 // Construct each link on a sphere around its parent. A blocked link folds upward along
@@ -1001,7 +1015,7 @@ const earEnd={x:0,y:0};
 function placeEarLink(a,p,length){
   const x=a.x+p.ux*length,y=a.y+p.uy*length;
   earEnd.x=x;earEnd.y=y;
-  const fraction=PREV_SKIN?1:Street.clipEar(a,earEnd,EAR_CLEARANCE);
+  const fraction=PREV_SKIN?1:Street.clipEar(a,earEnd,earWallPadding());
   const dx=(x-a.x)*fraction,dy=(y-a.y)*fraction;
   let height=length*p.uh;
   if(fraction<.99999) height=Math.sqrt(Math.max(0,length*length-dx*dx-dy*dy));
@@ -1139,9 +1153,9 @@ function syncStreetProps(){
       // Keep a rabbit-width passage between the tree trunk and the storefront.
       const lot=Street.buildings(r)[side<0?0:1], face=side<0?-lot.x1:lot.x0;
       x=side*Math.min(side*road.center+road.half+9,face-BODY_CLEARANCE-def.width-30);
-    }else if(tree)x=side*(476+roll*32);
+    }else if(tree)x=side*(Street.parallel-149+roll*32);
     else if(slot<2)x=road.center+side*(road.half-34);
-    else x=side*(slot<4?575+roll*70:464+roll*45);
+    else x=side*(slot<4?Street.parallel-45+roll*70:Street.parallel-161+roll*45);
     const place=Street.free(x,y,Math.max(def.width,def.depth)+3);
     if(tree)treeBeds.set(key,{row:r,...place});
     if(propDamage.get(key)===0)continue;
@@ -1159,7 +1173,7 @@ function propContact(body){
     const dist=Math.hypot(dx/rx,dy/ry);
     if(dist>=1) continue;
     const outward=dist>.001?{x:dx/dist-dx,y:dy/dist-dy}:{x:rx,y:0};
-    Street.move(body,outward.x,outward.y,BODY_CLEARANCE);
+    moveRabbitOnStreet(outward.x,outward.y);
     if(SK.dash>0 && p.cd<=0)damageStreetProp(p,body.vx/(Math.hypot(body.vx,body.vy)||1),body.vy/(Math.hypot(body.vx,body.vy)||1),700);
     const nx=dx/(rx*rx),ny=dy/(ry*ry),length=Math.hypot(nx,ny);
     return length?{nx:nx/length,ny:ny/length}:{nx:1,ny:0};
@@ -1171,9 +1185,7 @@ function updateStreetProps(dt){
     p.cd-=dt;p.shake=Math.max(0,p.shake-dt);
     if(p.flight){
       p.flight+=dt;p.z+=p.vz*dt;p.vz-=790*dt;p.tilt+=dt*p.tumble;
-      const px=p.x,py=p.y;
       const wall=Street.move(p,p.vx*dt,p.vy*dt,p.def.width);
-      impactCages(px,py,p,Math.hypot(p.vx,p.vy));
       if(wall.nx) p.vx*=-.28;
       if(wall.ny) p.vy*=-.28;
       if(p.z<=0){dust(p.x,p.y,3,4);if(p.def.shape!=='umbrella')scatterStreetDebris(p,3);streetProps.delete(key);}
@@ -1207,7 +1219,6 @@ function slapStreetProps(){
 }
 function damageStreetProp(p,ux,uy,power){
   if(p.flight || p.cd>0 || p.hp<=0)return false;
-  const first=p.hp===p.def.hits;
   p.lastX=ux;p.lastY=uy;p.cd=.22;p.shake=.29;p.hp--;
   propDamage.set(p.key,p.hp);
   sfx.prop(p.def.material,p.hp===0);rabbit.recoil=Math.max(rabbit.recoil,.35);
@@ -1215,10 +1226,7 @@ function damageStreetProp(p,ux,uy,power){
     for(let leaf=0;leaf<(p.hp?3:10);leaf++)
       addPart('conf',p.x+rnd(-12,12),p.y+rnd(-9,9),p.def.height*.8,rnd(-64,64),rnd(-50,50),rnd(30,95),rnd(.48,.85),p.def.paint,4);
   }
-  if(p.hp){
-    if(first)addText(p.def.shape==='umbrella'?'打歪了！':'裂开了！',p.x,p.y,p.def.height+9,'#ffecbc',.83);
-    return true;
-  }
+  if(p.hp)return true;
   if(p.def.shape==='stall'){
     const seller=newPerson(p.x,p.y,0);
     seller.ch.shirt=rgb(p.def.paint);seller.ch.style=1;seller.ch.cap=rgb('#ffeabe');
@@ -1228,12 +1236,15 @@ function damageStreetProp(p,ux,uy,power){
   p.flight=.001;p.z=2;p.vx=ux*speed;p.vy=uy*speed;p.vz=280+speed*.23;p.tumble=(ux<0?-1:1)*(9-p.def.hits);
   dust(p.x,p.y,5,5);stars(p.x,p.y,p.def.height,4);
   if(p.special || p.def.material==='tin')scatterStreetDebris(p,p.def.shape==='shed'?6:3);
-  if(p.def.shape==='shed')addText('小屋拆掉了！',p.x,p.y,66,'#ffcc91',1.08);
   if(p.reward)dropStreetItem(p.reward,p.x,p.y);
   return true;
 }
 
 /* ========== 兔子本体 ========== */
+function moveRabbitOnStreet(dx,dy){
+  const radius=BODY_CLEARANCE+(rabbit.size-1)*24;
+  return Street.move(rabbit,dx,dy,radius,state==='play'?cageColliders:undefined);
+}
 function updateRabbit(dt) {
   let [ix, iy] = (state === 'play') ? inputVec() : [0, 0];
   if (state === 'menu' && menuMode === 'demo') {   // 演示模式：自动画圈 + 周期性旋风
@@ -1248,7 +1259,8 @@ function updateRabbit(dt) {
   if (SK.dash > 0) { tvx = SK.dx * 470; tvy = SK.dy * 470; k = Math.min(1, dt * 30); }       // 冲刺：强制高速
   if (state === 'menu' && menuMode === 'still') { tvx = tvy = 0; rabbit.x *= 0.9; rabbit.y *= 0.9; }
   rabbit.vx += (tvx - rabbit.vx) * k; rabbit.vy += (tvy - rabbit.vy) * k;
-  const contact=Street.move(rabbit,rabbit.vx*dt,rabbit.vy*dt,BODY_CLEARANCE+(rabbit.size-1)*22);
+  const contact=moveRabbitOnStreet(rabbit.vx*dt,rabbit.vy*dt);
+  if(SK.dash>0 && contact.blocker?.cage)hitCage(contact.blocker.cage);
   const obstacle=state==='play'?propContact(rabbit):null;
   const nx=contact.nx || obstacle?.nx || 0, ny=contact.ny || obstacle?.ny || 0;
   const normal=Math.hypot(nx,ny), ux=nx/(normal||1),uy=ny/(normal||1);
@@ -1275,7 +1287,7 @@ function updateRabbit(dt) {
     const c=RUN.cordon, limit=c.half;
     if(Math.abs(rabbit.x-c.x)>limit) {
       const goal=Street.free(c.x+Math.sign(rabbit.x-c.x)*limit,rabbit.y,BODY_CLEARANCE);
-      Street.move(rabbit,goal.x-rabbit.x,goal.y-rabbit.y,BODY_CLEARANCE);
+      moveRabbitOnStreet(goal.x-rabbit.x,goal.y-rabbit.y);
     }
   }
   const sp = Math.hypot(rabbit.vx, rabbit.vy);
@@ -1350,7 +1362,7 @@ function updateRabbit(dt) {
   camX += (rabbit.x - camX) * Math.min(1, dt * 6);
   camY += (rabbit.y - camY) * Math.min(1, dt * 6);
 }
-/* ========== 路人 / 粒子 / 文字 ========== */
+/* ========== 路人 / 粒子 ========== */
 const SHIRTS = ['#e4a53a', '#3a8fb8', '#b86fc4', '#2fa58a', '#d9534f', '#eeeeee', '#5b6ee1', '#e07a3a', '#8bc34a'];
 const SKINS = ['#f2c9a0', '#d9a27a', '#a8714f', '#6b4630'];
 const HAIRS = ['#1b1b1f', '#3a2616', '#6b3b16', '#c9a13a', '#2b2b2b'];
@@ -1376,7 +1388,7 @@ function newPerson(x, y, type) {
     sp:rnd(T.sp[0],T.sp[1])*(RUN.lv?1+.06*Math.max(0,RUN.wave):(pressure?.speed||1))*(type===4?1:MAPMOD.pspd*(RUN.lv?RUN.lv.spd:1)),
     pathT:0, target:null, facing:Math.atan2(rabbit.x-place.x,rabbit.y-place.y), attack:null, skillT:type===4?5:rnd(1,3), wallT:0,
     ch: charFor(type),
-    ph: rnd(0, 6.28), yaw: Math.PI, side: 1, hitCD: 0, flash: 0, lieT: 0, bounce: 0, ga: 0, gr: 34, ta: 0, tr: 40, cheer: 0, fat: type === 1
+    ph:rnd(0,6.28),walk:0,followThrough:0,yaw:Math.PI,side:1,hitCD:0,flash:0,lieT:0,bounce:0,ga:0,gr:34,ta:0,tr:40,cheer:0,fat:type===1
   };
 }
 function spawnPerson(near, far) {
@@ -1404,7 +1416,6 @@ function spawnPerson(near, far) {
   people.push(person);
 }
 
-function addText(s, x, y, z, col, size) { if (texts.length > 6) texts.shift(); texts.push({ s, x, y, z, col, size: size || 1, t: 0, life: 0.85 }); }
 function addPart(type, x, y, z, vx, vy, vz, life, col, size) {
   if (parts.length > 260) parts.shift();
   parts.push({ type, x, y, z, vx, vy, vz, life, t: 0, col, size, rot: rnd(0, 6.28), rv: rnd(-9, 9) });
@@ -1413,8 +1424,7 @@ function dust(x, y, z, n) { for (let i = 0; i < n; i++) addPart('dust', x + rnd(
 function stars(x, y, z, n) { for (let i = 0; i < n; i++) addPart('star', x, y, z, rnd(-130, 130), rnd(-130, 130), rnd(120, 300), rnd(0.5, 0.9), pick(['#ffe44d', '#fff', '#ff9ad5', '#7df']), rnd(6, 11)); }
 function confetti(n) { for (let i = 0; i < n; i++) addPart('conf', rabbit.x + rnd(-60, 60), rabbit.y + rnd(-40, 40), rnd(120, 220), rnd(-90, 90), rnd(-90, 90), rnd(0, 120), rnd(1.6, 2.6), pick(['#ff4d6d', '#ffd23f', '#3fd10a', '#4dc3ff', '#c77dff']), rnd(4, 7)); }
 
-const HIT_WORDS = ['啪！','咚！'];
-const COMBO_WORDS = { 3: '三连拍！', 5: '五连！', 8: '疯狂！！', 12: '耳光风暴！', 16: '横扫千军！', 20: '神之耳光！！！', 30: '兔神降临！！！' };
+const COMBO_WORDS = { 8: '8 连拍！', 16: '16 连拍！', 30: '30 连拍！' };
 
 /* ========== 打飞一个路人 ========== */
 function knockOut(p, dx, dy, power, bowl, special=false) {
@@ -1423,7 +1433,7 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
   if(p.type===6 && !special && !bowl && rabbit.spin<=0){
     const ax=rabbit.x-p.x, ay=rabbit.y-p.y, length=Math.hypot(ax,ay)||1;
     if((Math.sin(p.facing)*ax+Math.cos(p.facing)*ay)/length>.45){
-      Street.move(p,dx*6,dy*6,16); addText('格挡',p.x,p.y,52,'#bfdaee',.7); sfx.shield(); return;
+      Street.move(p,dx*6,dy*6,16); sfx.shield(); return;
     }
   }
   if(p.type===5 || rangedTypes.has(p.type)) {p.attack=null; p.skillT=3.4;}
@@ -1433,7 +1443,7 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
   if (p.hp > 0) {                                // 大叔 / Boss：踉跄一下
     const boss = p.type === 4;
     Street.move(p,dx*(boss?8:22),dy*(boss?8:22),13*p.sc); p.hitCD = 0.35;
-    addText(boss ? pick(['哎哟！', '好疼！', '嗷！']) : '哎哟！', p.x, p.y, 48 * p.sc, '#fff', boss ? 1.1 : 0.9); dust(p.x, p.y, 8, 3); sfx.hit(); hitstop = Math.max(hitstop, boss ? 0.05 : 0.03);
+    dust(p.x, p.y, 8, 3); sfx.hit(); hitstop = Math.max(hitstop, boss ? 0.05 : 0.03);
     if (boss) onBossHit(p);
     return;
   }
@@ -1450,8 +1460,10 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
   addPart('ring', p.x, p.y, 8, 0, 0, 0, .35, '#fff', 34);
   const heavy=crit||power>800;
   if(heavy) rabbit.glint=.28;
-  addText(bowl?'连环撞！':heavy?'轰飞！':pick(HIT_WORDS),p.x,p.y,63*p.sc,bowl?'#ffdf88':heavy?'#ffac68':'#fff',bowl?1.13:heavy?1.36:.68);
-  if (COMBO_WORDS[combo]) { showToast(COMBO_WORDS[combo]); sfx.combo(combo); }
+  if(COMBO_WORDS[combo] && state==='play'){
+    showToast(COMBO_WORDS[combo],NOTICE.combo);
+    sfx.combo(combo);
+  }
   if(combo===20 && bowl)highlightMoment('chain');
 }
 
@@ -1498,7 +1510,7 @@ function update(dt) {
   const realDt = dt;
   advanceMoment(realDt);
   if(RUN.spotlight>0){ RUN.spotlight=Math.max(0,RUN.spotlight-dt); dt*=.52; }
-  if(moment.strength>0)dt=Math.min(dt,realDt*(1-.5*moment.strength));
+  if(moment.strength>0)dt=Math.min(dt,realDt*(1-.67*moment.strength));
   if (hitstop > 0) { hitstop -= realDt; dt *= 0.12; }
   const playing = state === 'play', menu = state === 'menu';
   gtime += dt; if (playing) ptime += dt;
@@ -1532,11 +1544,16 @@ function update(dt) {
   for (let i = people.length - 1; i >= 0; i--) {
     const p = people[i];
     p.hitCD -= dt; p.flash -= dt;
+    p.followThrough=Math.max(0,p.followThrough-dt);
     if(p.tangled>0)p.tangled-=dt;
     if (p.st === 0) {
       const dx = rabbit.x - p.x, dy = rabbit.y - p.y, d = Math.hypot(dx, dy) || 1;
-      p.ph += dt * p.sp * 0.13;
-      if(playing && !(p.tangled>0) && updateThreat(p,dt,d)) continue;
+      if(playing && !(p.tangled>0) && updateThreat(p,dt,d)){
+        const charging=p.attack?.kind==='rush' && p.attack.t>p.attack.wind;
+        p.walk+=((charging?1:0)-p.walk)*Math.min(1,dt*16);
+        if(charging)p.ph+=22*dt;
+        continue;
+      }
       p.pathT-=dt;
       if(p.pathT<=0 || !p.target || Math.hypot(p.target.x-p.x,p.target.y-p.y)<9){
         p.target=Street.next(p,rabbit,Math.ceil(13*p.sc)); p.pathT=.24+(p.sc%1)*.13;
@@ -1547,7 +1564,12 @@ function update(dt) {
       const drift=Math.atan2(ux,uy)-p.facing;
       p.facing+=Math.atan2(Math.sin(drift),Math.cos(drift))*Math.min(1,dt*(p.type===6?2.1:9));
       if (menu && d < 70) { vx = vy = 0; }
+      const lastX=p.x,lastY=p.y;
       Street.move(p,vx*dt,vy*dt,13*p.sc);
+      const travelled=Math.hypot(p.x-lastX,p.y-lastY);
+      p.ph+=travelled/(8+3*p.sc);
+      const strideSpeed=Math.max(30,p.sp*.82);
+      p.walk+=(clamp(travelled/(Math.max(.001,dt)*strideSpeed),0,1)-p.walk)*Math.min(1,dt*14);
       if(d<(p.type===4?58:34) && playing && !(p.tangled>0) && vulnerable() && !Street.firstWall(p,rabbit,0)){p.st=3;p.ga=Math.atan2(p.y-rabbit.y,p.x-rabbit.x);p.gr=rnd(30,40);sfx.grab();}
       if (d > 1700) { if(p.type===4){Object.assign(p,Street.free(rabbit.x,rabbit.y+590,29));p.target=null;} else people.splice(i,1); continue; }
     } else if (p.st === 3) {
@@ -1563,7 +1585,7 @@ function update(dt) {
         if(wall.ny) p.vy*=-.88;
         if(p.wallT<=0 && Math.hypot(p.vx,p.vy)>165){
           p.wallT=.62; p.vz=Math.min(55,p.vz); stars(p.x,p.y,Math.max(15,p.z),4);
-          addText('砰！',p.x,p.y,Math.max(30,p.z),'#ffe2aa',.85);sfx.wall();
+          sfx.wall();
         }
       }
       p.z += p.vz * dt; p.vz -= 1000 * dt; p.rot += p.rv * dt;
@@ -1599,7 +1621,7 @@ function update(dt) {
   if (state==='play') gameTick(dt,realDt);
   if (state === 'win' || state === 'fail') { RUN.endT += dt; tickSpecial(dt); updatePickups(dt); }
 
-  // 连击计时 / 震屏 / 粒子 / 飘字
+  // 连击计时 / 震屏 / 粒子
   if (comboT > 0) { comboT -= dt; if (comboT <= 0) combo = 0; }
   shake = Math.max(0, shake - dt * 1.4);
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -1608,7 +1630,6 @@ function update(dt) {
     if (q.type === 'dust') { q.vx *= 0.94; q.vy *= 0.94; q.vz *= 0.94; }
     else { q.vz -= 700 * dt; if (q.z < 0) { q.z = 0; q.vz *= -0.3; q.vx *= 0.6; q.vy *= 0.6; } }
   }
-  for (let i = texts.length - 1; i >= 0; i--) { const t = texts[i]; t.t += dt; t.z += 70 * dt; if (t.t > t.life) texts.splice(i, 1); }
 
   if (state==='play' && grabN >= mobMax() && !tryRescue()) endGame();
 }
@@ -1618,7 +1639,7 @@ const RUN = { mode: 'menu', lv: null, map: 0, t: 0, ko: 0, gold: 0, heavy: 0, ki
   wave: 0, lull: 0, grace: 0, evId: '', evT: 0, burst: 0, burstT: 0, chains: 0, lastCard: 0, cardWait: 0, claimBefore: 0, fevN: 0, rescue: 0 };
 let MAPMOD = { pspd: 1, fric: 9, dens: 1 };
 let pickups = [], bombs = [], menuMode = 'demo', wardYaw = 0, cardOffer = null, PREV_SKIN = null;
-const SK = { id: 'dash', cd: 0, cdMax: 7, dash: 0, dx: 0, dy: 1, q: 0, shield: 0, h: 0 };
+const SK = { id: 'dash', cd: 0, cdMax: 7, dash: 0, dx: 0, dy: 1, q: 0, shield: 0, h: 0, landing:0 };
 let pressureAt=-1,cachedPressure;
 function runPressure(){
   if(RUN.t!==pressureAt){cachedPressure=endlessPressure(RUN.t);pressureAt=RUN.t;}
@@ -1698,7 +1719,7 @@ function onKO(p) {
       grantBounty(); RUN.boss=people.find(other=>other!==p && other.type===4 && other.hp>0)||null;
       RUN.bossMax=RUN.boss?.hp0||0;
     }
-    RUN.bossDead = !RUN.boss || RUN.mode!=='endless'; showToast('Boss 被拍飞啦！'); shake = 0.9; hitstop = 0.12; confetti(30);
+    RUN.bossDead = !RUN.boss || RUN.mode!=='endless'; showToast('Boss 被拍飞啦！',NOTICE.boss); shake = 0.9; hitstop = 0.12; confetti(30);
     highlightMoment('boss');
   }
   else if (state === 'play') { RUN.xp += Math.max(1, p.val); checkLevelUp(); feverAdd(p); }
@@ -1712,13 +1733,13 @@ function grantBounty(){
     pickups.push({...place,z:105+i%3*22,vx:0,vy:0,vz:45,val:3,t:0,ph:a,golden:true,kind:'coin'});
   }
   RUN.spotlight=.62; RUN.grace=Math.max(RUN.grace,1.5); RUN.lull=Math.max(RUN.lull,1.7);
-  addText('金色补给',rabbit.x,rabbit.y,108,'#ffe488',1.15); sfx.supply();
+  sfx.supply();
 }
 function onCombo(c) {                                   // 每次连击数 +1 时调用
   const l = RUN.lv;
-  if (l && l.k === 'combo' && c === l.cn) { RUN.chains++; scoreDirty = true; if (RUN.chains < l.v) showToast('第 ' + RUN.chains + ' 次 ' + l.cn + ' 连击！'); }
+  if(l && l.k==='combo' && c===l.cn){RUN.chains++;scoreDirty=true;}
 }
-function onBossHit(p) { RUN.boss=p; RUN.bossMax=p.hp0; shake=Math.min(.7,shake+.12); scoreDirty=true; if(p.hp===Math.floor(p.hp0/2)) showToast('Boss 狂暴了！'); }
+function onBossHit(p) { RUN.boss=p; RUN.bossMax=p.hp0; shake=Math.min(.7,shake+.12); scoreDirty=true; if(p.hp===Math.floor(p.hp0/2)) showToast('Boss 狂暴了！',NOTICE.danger); }
 
 /* ---------- 局内升级 ---------- */
 const xpNeed = () => 12 + 8 * RUN.lvl;                 // 12, 20, 28, 36 …：一关通常只会升 2~3 次
@@ -1745,7 +1766,7 @@ function offerCards() {
 function tryRescue() {                                  // 每局一次"绝地反击"：快被抬走时自动弹开所有人 + 短暂无敌
   if (RUN.rescue <= 0) return false;
   RUN.rescue--; repelGrabbers(); SK.shield = Math.max(SK.shield, 2.5); RUN.grace = 2.5; shake = 0.8; sfx.boom();
-  showToast('兔子急了！绝地反击！'); addText('反击！', rabbit.x, rabbit.y, 110, '#ff6a5d', 1.5); return true;
+  showToast('绝地反击！',NOTICE.danger); return true;
 }
 function repelGrabbers() {
   for(const p of people) if(p.st===3){
@@ -1768,7 +1789,7 @@ function pickCard(id) {
   RUNP[id]++; calcPerk();
   if (id === 'iron') { /* MOB 上限由 mobMax() 读 PERK */ }
   if (id === 'heal') repelGrabbers();
-  addText(c.name + '！', rabbit.x, rabbit.y, 84, '#9ff7ff', 1.2); cardOffer = null; sfx.combo(6);
+  cardOffer = null; sfx.combo(6);
 }
 
 /* ---------- 特技 ---------- */
@@ -1781,12 +1802,10 @@ function useSpecial() {
       let bd = 1e9, bp = null; for (const p of people) { if (p.st !== 0) continue; const q = (p.x - rabbit.x) ** 2 + (p.y - rabbit.y) ** 2; if (q < bd) { bd = q; bp = p; } }
       if (bp) { dx = bp.x - rabbit.x; dy = bp.y - rabbit.y; } else { dx = 0; dy = 1; } d = Math.hypot(dx, dy) || 1;
     }
-    SK.dash = 0.5; SK.dx = dx / d; SK.dy = dy / d; addText('冲刺！', rabbit.x, rabbit.y, 70, '#9ff7ff', 1.2); sfx.dash();
+    SK.dash = 0.5; SK.dx = dx / d; SK.dy = dy / d; sfx.dash();
   } else if (id === 'quake') {
     SK.q=JUMP_DURATION;
-    rabbit.springV-=2.4;
-    dust(rabbit.x,rabbit.y,4,6);
-    addText('兔子跳！',rabbit.x,rabbit.y,104,'#ffcb87',1.2);sfx.boing();
+    SK.landing=0;
   } else if (id === 'bomb') {
     let bx = rabbit.x + Math.sin(rabbit.yaw) * 200, by = rabbit.y + Math.cos(rabbit.yaw) * 200, best = -1;
     for (const a of people) {
@@ -1795,10 +1814,10 @@ function useSpecial() {
       if (c > best) { best = c; bx = a.x; by = a.y; }
     }
     const aim=Street.free(bx,by,6);
-    bombs.push({x:rabbit.x,y:rabbit.y,sx:rabbit.x,sy:rabbit.y,tx:aim.x,ty:aim.y,t:0,T:.7}); addText('萝卜雷！',rabbit.x,rabbit.y,80,'#ff9a3d',1.2); sfx.fly();
+    bombs.push({x:rabbit.x,y:rabbit.y,sx:rabbit.x,sy:rabbit.y,tx:aim.x,ty:aim.y,t:0,T:.7}); sfx.fly();
   } else if (id === 'shield') {
     SK.shield=4.5;SK.shieldRecovery=RUN.mode==='endless';
-    addText('金钟罩！',rabbit.x,rabbit.y,84,'#ffe45e',1.2);sfx.combo(8);
+    sfx.combo(8);
   }
   SK.cdMax = spOf(id).cd * PERK.skillCD; SK.cd = SK.cdMax;
 }
@@ -1820,6 +1839,7 @@ function blast(x, y, r, power, bossHits) {
   return n;
 }
 function tickSpecial(dt) {
+  SK.landing=Math.max(0,SK.landing-dt);
   if(SK.shield<=0) SK.shieldRecovery=false;
   if(SK.cd>0 && !SK.shieldRecovery) SK.cd-=dt;
   if (SK.dash > 0) {
@@ -1832,11 +1852,18 @@ function tickSpecial(dt) {
     if (Math.random() < 0.7) dust(rabbit.x - SK.dx * 12, rabbit.y - SK.dy * 12, 8, 1);
   }
   if (SK.q > 0) {
-    SK.q -= dt; const f=clamp(1-SK.q/JUMP_DURATION,0,1); SK.h=JUMP_HEIGHT*4*f*(1-f);
+    const wasOnGround=SK.h===0;
+    SK.q=Math.max(0,SK.q-dt);
+    const f=clamp((JUMP_DURATION-SK.q-JUMP_WINDUP)/(JUMP_DURATION-JUMP_WINDUP),0,1);
+    SK.h=SK.q>0?JUMP_HEIGHT*4*f*(1-f):0;
+    if(wasOnGround && SK.h>0){
+      sfx.boing();dust(rabbit.x,rabbit.y,4,6);
+      addPart('ring',rabbit.x,rabbit.y,4,0,0,0,.28,'#fff1ca',62);
+    }
     if (SK.q <= 0) {
-      rabbit.springV+=Math.min(6.5,JUMP_HEIGHT*4/JUMP_DURATION/64);
-      SK.h = 0; blast(rabbit.x, rabbit.y, 175 * PERK.hitR, 900, 4);
-      shake = 0.75; hitstop = Math.max(hitstop, 0.08); sfx.boom();
+      rabbit.springV+=5.6;SK.landing=.26;
+      blast(rabbit.x, rabbit.y, 175 * PERK.hitR, 900, 4);
+      shake = 0.62; hitstop = Math.max(hitstop, 0.07); sfx.boom();
       for (let i = 0; i < 3; i++) addPart('ring', rabbit.x, rabbit.y, 6, 0, 0, 0, 0.45 + i * 0.1, '#ffd23f', 70 + i * 40);
       for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; addPart('dust', rabbit.x + Math.cos(a) * 30, rabbit.y + Math.sin(a) * 30, 6, Math.cos(a) * 200, Math.sin(a) * 200, 30, 0.6, '#e9e2cf', 14); }
     }
@@ -1869,14 +1896,14 @@ function spawnBoss() {
   if(!RUN.lv) p.sp=Math.max(72,p.sp*2);
   p.val=10; RUN.boss=p; RUN.bossMax=p.hp; RUN.bossSpawned=true; RUN.bossDead=false; p.bossNumber=++RUN.bossCount;
   people.push(p); sfx.boom(); shake = 0.6;
-  waveBanner('Boss 登场！',MAPS[RUN.map].boss);
+  waveBanner('Boss 登场！',MAPS[RUN.map].boss,NOTICE.boss);
 }
 
 function vulnerable(){return state==='play' && SK.shield<=0 && SK.dash<=0 && SK.q<=0 && RUN.grace<=0;}
 function interruptCombo(){combo=0; comboT=0; rabbit.hurt=.45; shake=Math.max(shake,.22);}
 function shoveFrom(x,y,distance){
   const dx=rabbit.x-x,dy=rabbit.y-y,d=Math.hypot(dx,dy);
-  Street.move(rabbit,d>.01?dx/d*distance:0,d>.01?dy/d*distance:-distance,BODY_CLEARANCE);
+  moveRabbitOnStreet(d>.01?dx/d*distance:0,d>.01?dy/d*distance:-distance);
   interruptCombo();
 }
 function updateThreat(p,dt,distance){
@@ -1898,7 +1925,7 @@ function updateThreat(p,dt,distance){
   const active=a.t-a.wind;
   if(ranged){
     throwStreetShot(p,a);
-    p.attack=null;p.skillT=p.type===7?6.4:5.8;p.pathT=0;return true;
+    p.followThrough=.34;p.attack=null;p.skillT=p.type===7?6.4:5.8;p.pathT=0;return true;
   }
   if(a.kind==='rush'){
     const speed=boss?445:465, wall=Street.move(p,a.ux*speed*dt,a.uy*speed*dt,13*p.sc);
@@ -1917,7 +1944,7 @@ function updateThreat(p,dt,distance){
   } else if(a.kind==='snow'){
     dangerZones.push({kind:'snow',x:a.x,y:a.y,tx:a.tx,ty:a.ty,t:.55,duration:.55,r:65});
   }
-  p.attack=null; p.skillT=boss?(p.hp<p.hp0*.5?8.8:12.5):5.5; p.pathT=0; return true;
+  p.followThrough=.32;p.attack=null; p.skillT=boss?(p.hp<p.hp0*.5?8.8:12.5):5.5; p.pathT=0; return true;
 }
 function tickStreetEvents(dt){
   RUN.slowT=Math.max(0,RUN.slowT-dt);
@@ -1946,7 +1973,7 @@ function feverAdd(p) {
 }
 function startFever() {
   FEV.g = 100; FEV.t = 7; RUN.fevN++; SAVE.stats.fever++; calcPerk(); rabbit.spinCD = 0;
-  showToast('兔耳狂热！！'); addText('狂热！', rabbit.x, rabbit.y, 100, '#ffd23f', 1.5); sfx.levelup(); shake = 0.5; confetti(18);
+  showToast('兔耳狂热！',NOTICE.power); sfx.levelup(); shake = 0.5; confetti(18);
 }
 function tickFever(dt) {
   if (FEV.t > 0) {
@@ -1955,13 +1982,15 @@ function tickFever(dt) {
       const ear=ears[Math.random()<.5?0:1],tip=ear.pts[EN-1];
       addPart('star',tip.x,tip.y,tip.h,rnd(-32,32),rnd(-32,32),rnd(45,90),rnd(.22,.45),pick(['#ffe44d','#fff3a0','#ffb347']),rnd(3,6));
     }
-    if (FEV.t <= 0) { FEV.t = 0; FEV.g = 0; calcPerk(); showToast('狂热结束'); }
+    if(FEV.t<=0){FEV.t=0;FEV.g=0;calcPerk();}
   } else { FEV.idle+=dt; if(FEV.idle>2.5 && FEV.g>0) FEV.g=Math.max(0,FEV.g-6*dt*(RUN.mode==='endless'?runPressure().drain:1)); }
 }
 
 /* ---------- 波次 / 事件 ---------- */
-function waveBanner(big, sub) {
-  const e = $('wave'); if (!e) return; e.firstElementChild.textContent = big; e.lastElementChild.textContent = sub || '';
+function waveBanner(big, sub, priority) {
+  if(!takeBattleNotice(priority,2300))return;
+  const e=$('wave');e.firstElementChild.textContent=big;e.lastElementChild.textContent=sub||'';
+  toastEl.classList.remove('show');
   e.classList.remove('show'); void e.offsetWidth; e.classList.add('show');
 }
 $('wave').addEventListener('animationend',()=>{$('wave').classList.remove('show');});
@@ -1971,10 +2000,7 @@ function startWave(i) {
   if (i > 0) { RUN.lull = 2.4; RUN.grace = 2.4; repelGrabbers(); sfx.levelup(); shake = Math.max(shake, 0.3); }
   let ev = '';
   if(i>0 && !boss) ev=l?MAPS[l.map].ev[i-1]:(i===1?'drop':['charge','armor','cordon'][(i-2)%3]);
-  if (l) {
-    const big = boss ? 'Boss 登场！' : i === 2 ? '最终波！' : '第 ' + (i + 1) + ' 波';
-    waveBanner(big, boss ? MAPS[l.map].boss + ' 来了' : ev ? EVENTS[ev].name : (i === 0 ? objText(l) : ''));
-  } else if(i>0 && RUN.t< RUN.nextBoss) waveBanner(PRESSURE_NAMES[pressureStage(RUN.t)]+' · 第 '+(i+1)+' 波',EVENTS[ev].name);
+  if(ev==='cordon')showToast('路障正在合拢',NOTICE.danger);
   if (ev) startEvent(ev);
 }
 function startEvent(ev) {
@@ -1983,7 +2009,7 @@ function startEvent(ev) {
     const type=ev==='charge'?5:6;
     for(const side of [-1,1]) people.push(newPerson(rabbit.x+side*125,rabbit.y+190,type));
   }
-  if(ev==='cordon'){RUN.cordon={x:Math.abs(rabbit.x)>365?Math.sign(rabbit.x)*640:0,t:0,half:540};}
+  if(ev==='cordon'){RUN.cordon={x:Math.abs(rabbit.x)>365?Math.sign(rabbit.x)*Street.parallel:0,t:0,half:540};}
   if (ev === 'rush') { RUN.burst = 16; RUN.burstT = 0; RUN.evT = 0; }
   else if (ev === 'drop') {
     RUN.evT = 0;
@@ -2053,13 +2079,13 @@ function winRun() {
   RUN.reward = (RUN.first ? l.reward : Math.round(l.reward * 0.3)) + RUN.newStars * 40;
   if (RUN.stars > prev) SAVE.stars[l.i] = RUN.stars;
   addCarrots(RUN.reward); SAVE.stats.wins++;
-  enterCheer(); rabbit.joy = 2; showToast(l.isBoss ? '通关！' : '过关啦！'); confetti(40); sfx.cheer(); checkAchs(); saveNow();
+  enterCheer(); rabbit.joy = 2; showToast(l.isBoss ? '通关！' : '过关啦！',NOTICE.result); confetti(40); sfx.cheer(); checkAchs(); saveNow();
 }
 function failRun(reason) {
   state = 'fail'; finishCommon(); RUN.win = false; RUN.reason = reason;
   if(!RUN.lv)SAVE.endless[RUN.map]=Math.max(SAVE.endless[RUN.map],score);
   for (const p of people) if (p.st === 0 || p.st === 3) { p.st = 5; p.vx = p.vy = 0; }
-  showToast(reason); sfx.over(); checkAchs(); saveNow();
+  showToast(reason,NOTICE.result); sfx.over(); checkAchs(); saveNow();
 }
 function endEndless() {                      // 无尽模式（被抬走后结算）
   const m = RUN.map; SAVE.endless[m] = Math.max(SAVE.endless[m], score);
@@ -2133,6 +2159,21 @@ void main(){
   vUV = (iP.w>=9.0 || iP.w<=-5.0)?aUV:aUV*fsz/uTile;
   gl_Position = uVP * wp;
 }`;
+const BEAM_SPILL = `
+uniform vec4 uLaserSource, uLaserImpact;
+vec3 beamSpill(vec3 point,vec3 normal){
+  if(uLaserSource.w<=0.)return vec3(0.);
+  vec3 start=uLaserSource.xyz, span=uLaserImpact.xyz-start;
+  vec3 offset=point-start;
+  float t=clamp(dot(offset,span)/max(1.,dot(span,span)),0.,1.);
+  vec3 ray=start+span*t-point;
+  float d2=dot(ray,ray);
+  float bounce=(1.-smoothstep(40.,7400.,d2))*(.42+.58*max(0.,dot(normal,ray)*inversesqrt(max(1.,d2))));
+  float eye=1.-smoothstep(14.,3100.,dot(offset,offset));
+  vec3 endDelta=point-uLaserImpact.xyz;
+  float tip=(1.-smoothstep(42.,5200.,dot(endDelta,endDelta)))*uLaserImpact.w;
+  return uLaserSource.w*(vec3(.90,.11,.38)*bounce*.72+vec3(.83,.25,.46)*eye*.24+vec3(.88,.30,.43)*tip*.42);
+}`;
 const LIT_FS = `#version 300 es
 precision highp float;
 in vec3 vLocal; in vec3 vN; in vec3 vW; in vec4 vCol; in vec2 vUV; flat in vec3 vP;
@@ -2140,6 +2181,7 @@ uniform vec3 uEye, uL, uSun, uSky, uGnd, uFogCol; uniform vec2 uFog; uniform sam
 uniform sampler2D uRabbitPaint,uRabbitFur; uniform vec4 uBib,uMark,uFacePose; uniform int uCoat;
 uniform vec3 uBlush,uInnerEar; uniform vec3 uOutline[6]; uniform vec4 uCutBounds;
 out vec4 o;
+`+BEAM_SPILL+`
 // Distance from a view ray to a piece of the rabbit silhouette, with a depth test.
 float reveal(vec3 ray, float depth, vec3 a, vec3 b, float radius){
   a-=uEye; b-=uEye;
@@ -2246,6 +2288,7 @@ void main(){
   }
   col = mix(col, base, max(vP.x, glow));
   if(vP.z == -2. || vP.z == -6.) col+=vec3(1.0,.63,.17)*pow(1.0-max(dot(N,V),0.0),2.2)*.9;
+  col+=beamSpill(vW,N)*(vP.z<0.? .52 : 1.);
   float d = length(uEye - vW); col = mix(col, uFogCol, smoothstep(uFog.x, uFog.y, d));
   o = vec4(col, vCol.a);
 }`;
@@ -2275,6 +2318,7 @@ void main(){
 const GRD_FS = `#version 300 es
 precision highp float;
 in vec2 vP; uniform vec3 uEye, uFogCol, uRoad, uWalk, uWalk2, uCurb, uLineC, uLineW; uniform vec2 uFog; uniform int uStyle; uniform bool uStudio; uniform float uTime; out vec4 o;
+`+BEAM_SPILL+`
 float line(float d, float hw){ float aa = fwidth(d)*0.9 + 0.0005; return 1.0 - smoothstep(hw-aa, hw+aa, abs(d)); }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
 void main(){
@@ -2289,25 +2333,26 @@ void main(){
   }
   float phase=float(uStyle)*.82;
   float center=52.*sin(p.y*.004+phase)+19.*sin(p.y*.009-phase);
-  float RW=143.+25.*cos(p.y*.0055+phase)+11.*sin(p.y*.012-phase);
+  float RW=${Street.roadHalf.toFixed(1)}+25.*cos(p.y*.0055+phase)+11.*sin(p.y*.012-phase);
   float ax=abs(p.x-center), worldX=abs(p.x);
-  const float YP=560.;
+  const float YP=${Street.period.toFixed(1)};
+  const float WORLD_EDGE=${Street.edge.toFixed(1)};
   vec3 col = uRoad * (0.975 + 0.04 * hash(floor(p / 70.0)));
   float crossOffset=sin(p.x*.006+phase)*20.+p.x*.035;
   float cy=abs(mod(p.y-crossOffset+YP*.5,YP)-YP*.5);
-  float crossHalf=49.+10.*cos(p.x*.009+phase);
+  float crossHalf=65.+10.*cos(p.x*.009+phase);
   if (ax >= RW) {
     float e = ax - RW;
     if (uStyle == 2) {                                         // 沙滩 + 海
       col = uWalk * (0.94 + 0.06 * hash(floor(p / 8.0)) + 0.04 * hash(floor(p / 31.0)));
       col = mix(col, uWalk * 0.86, smoothstep(40.0, 120.0, e) * 0.5);
-      if (worldX > 851.0) {
+      if (worldX > WORLD_EDGE) {
         float w = sin(p.y * 0.045 + e * 0.02 + uTime * 1.4) * 0.5 + 0.5, w2 = sin(p.y * 0.11 - uTime * 2.0 + e * 0.05) * 0.5 + 0.5;
         col = mix(uWalk2, uWalk2 * 1.35 + vec3(0.04), w * 0.35 + w2 * 0.15);
-        float surf=worldX-851.0-sin(p.y*.024+uTime)*5.0;
+        float surf=worldX-WORLD_EDGE-sin(p.y*.024+uTime)*5.0;
         float foam=(1.0-smoothstep(0.0,9.0,abs(surf-5.0)))*(.58+.20*w2);
         col=mix(col,vec3(.96,1.0,.98),foam);
-      } else if (worldX>823.0) col=mix(col,uWalk*.85,smoothstep(823.0,851.0,worldX)*.6);
+      } else if (worldX>WORLD_EDGE-28.) col=mix(col,uWalk*.85,smoothstep(WORLD_EDGE-28.,WORLD_EDGE,worldX)*.6);
       if (e < 10.0) col = mix(col, uCurb, 0.9);
     } else if (uStyle == 3) {                                  // 雪地
       col = uWalk * (0.965 + 0.05 * hash(floor(p / 5.0)));
@@ -2346,9 +2391,9 @@ void main(){
       col += vec3(0.10, 0.02, 0.16) * (0.5 + 0.5 * sin(p.y * 0.021 + ax * 0.09 + uTime * 0.4)) * 0.6;
     }
   }
-  float parallel=abs(worldX-645.-32.*sin(p.y*.006+phase+sign(p.x)));
-  float sideHalf=89.+14.*sin(p.y*.004-phase);
-  bool sideRoad=parallel<sideHalf, crossRoad=cy<crossHalf && worldX<848.0;
+  float parallel=abs(worldX-${Street.parallel.toFixed(1)}-32.*sin(p.y*.006+phase+sign(p.x)));
+  float sideHalf=101.+14.*sin(p.y*.004-phase);
+  bool sideRoad=parallel<sideHalf, crossRoad=cy<crossHalf && worldX<WORLD_EDGE-2.;
   if(sideRoad || crossRoad){
     float curb=sideRoad?parallel-sideHalf+2.:cy-crossHalf+2.;
     float grit=hash(floor(p/43.0))*.035;
@@ -2358,13 +2403,13 @@ void main(){
     if(sideRoad && cy>83.0) surface=mix(surface,uLineC,.46*line(parallel,1.5)*step(mod(p.y,77.0),33.0));
     col=surface;
   }
-  float alley=abs(mod(p.y,YP)-358.-12.*sin(p.x*.008+phase));
-  if(!sideRoad && !crossRoad && ax>RW+5. && worldX<650. && alley<27.){
+  float alley=abs(mod(p.y,YP)-380.-12.*sin(p.x*.008+phase));
+  if(!sideRoad && !crossRoad && ax>RW+5. && worldX<${Street.parallel.toFixed(1)} && alley<27.){
     vec3 paving=mix(uWalk,uRoad,.22);
     float seam=min(abs(mod(p.x+floor(p.y/12.)*9.,21.)-10.5),abs(mod(p.y,12.)-6.));
     col=mix(col,paving*(.94+.06*smoothstep(.3,1.,seam)),1.-smoothstep(23.,27.,alley));
   }
-  if(uStyle==1 && ax<848.0){
+  if(uStyle==1 && worldX<WORLD_EDGE-2.){
     float glint=pow(max(0.0,sin(p.x*.018+p.y*.005)),7.0)*(.55+.45*sin(p.y*.11));
     col+=vec3(.075,.10,.16)*glint+vec3(.07,.018,.06)*(1.0-glint)*.35;
   }
@@ -2372,8 +2417,10 @@ void main(){
     float ice=pow(.5+.5*sin(p.x*.008+p.y*.003+sin(p.y*.014)*.6),6.0);
     col=mix(col,vec3(.92,.96,1.0),ice*.26);
   }
-  if(uStyle!=2 && ax>825.0 && ax<848.0) col=mix(uWalk,uCurb,.6+line(ax-837.0,2.0)*.4);
-  float d = length(uEye - vec3(p.x, 0.0, -p.y));
+  if(uStyle!=2 && worldX>WORLD_EDGE-26. && worldX<WORLD_EDGE-2.) col=mix(uWalk,uCurb,.6+line(worldX-(WORLD_EDGE-13.),2.0)*.4);
+  vec3 surface=vec3(p.x,0.,-p.y);
+  col+=beamSpill(surface,vec3(0.,1.,0.));
+  float d=length(uEye-surface);
   col = mix(col, uFogCol, smoothstep(uFog.x, uFog.y, d));
   o = vec4(col, 1.0);
 }`;
@@ -2720,7 +2767,7 @@ let texWin = TEXS[0];
 const VP = new Float32Array(16), PRJ = new Float32Array(16), VIEW = new Float32Array(16);
 const EYE = [0, 0, 0], SUN = (() => { const v = [0.42, 0.80, 0.42], l = Math.hypot(...v); return v.map(x => x / l); })();   // 指向太阳；影子向左前方拉长
 const studioKey=new Float32Array([-.46,.66,.59]);
-const CAM = { hfov: 40 * Math.PI / 180, pitch: 54 * Math.PI / 180, dist: 520, ahead: 95, horizon: 0.9 };
+const CAM = { hfov:40*Math.PI/180, pitch:43*Math.PI/180, dist:495, ahead:76, horizon:.9 };
 let camMode = 'game', camK = 0;
 let combatZoom=1, cameraStamp=0;
 function setCamMode(m) { camMode = m; }
@@ -2787,6 +2834,18 @@ function visiblePose(m,cy,hx,hy,hz){
     Math.abs(m[1])*hx+Math.abs(m[5])*hy+Math.abs(m[9])*hz,
     Math.abs(m[2])*hx+Math.abs(m[6])*hy+Math.abs(m[10])*hz);
 }
+function chooseMomentAngle(){
+  const facing=Math.PI-rabbit.yaw+rabbit.twirl, probe={x:0,y:0};
+  let best=STREET_CAMERA_YAW, score=-Infinity;
+  for(const offset of [-1.18,-.78,.78,1.18]){
+    const angle=STREET_CAMERA_YAW+offset;
+    probe.x=rabbit.x+220*Math.sin(angle);probe.y=rabbit.y-220*Math.cos(angle);
+    const room=Street.clipEar(rabbit,probe,12);
+    const fit=room*1.1+Math.cos(facing-angle)*.82+Math.abs(offset)*.12;
+    if(fit>score){score=fit;best=angle;}
+  }
+  return best;
+}
 function updateCamera() {
   const now=performance.now(), elapsed=Math.min(.08,(now-cameraStamp)/1000);cameraStamp=now;
   const stressed=grabN>=Math.ceil(mobMax()*.72);
@@ -2796,10 +2855,10 @@ function updateCamera() {
   const L=(a,b)=>a+(b-a)*camK,home=camMode==='home',asp=w/h;
   const compactPreview=clamp((710-h)/140,0,1);
   const close=state==='play'?moment.strength:0;
-  const pitch=home?24*Math.PI/180:L(CAM.pitch-.19*close,15*Math.PI/180);
-  let dist=home?Math.max(267,254/asp):L(CAM.dist*combatZoom*(1-.18*close),280+165*compactPreview);
-  const ahead=home?4:L(CAM.ahead*(1-.56*close),0),fx=home?1:L(.986,1);
-  let ty0=home?58:L(12+54*close,10);
+  const pitch=home?24*Math.PI/180:L(CAM.pitch-.35*close,15*Math.PI/180);
+  let dist=home?Math.max(267,254/asp):L(CAM.dist*combatZoom*(1-.46*close),280+165*compactPreview);
+  const ahead=home?4:L(CAM.ahead*(1-close),0),fx=home?1:L(.986,1);
+  let ty0=home?58:L(24+52*close+SK.h*(.19+.45*close),10);
   const fovy=home?.82:clamp(2*Math.atan(Math.tan(CAM.hfov/2)/asp),.7,1.35);
   mperspective(PRJ, fovy, asp, 20, 9000);
   if(PREV_SKIN && stageHeight>0){
@@ -2807,9 +2866,12 @@ function updateCamera() {
     dist=framing.dist;ty0=framing.focus;
     PRJ[9]=2*(stageTop+stageHeight*.5)/h-1;
   }else if(!home) PRJ[9]-=.20*compactPreview*camK;
-  const sh = shake > 0.001 ? shake * 9*(1-.84*close) : 0;
-  const tx = camX * fx + rnd(-1, 1) * sh, tz = -(camY + ahead) + rnd(-1, 1) * sh, ty = ty0;
-  EYE[0] = tx; EYE[1] = ty + dist * Math.sin(pitch); EYE[2] = tz + dist * Math.cos(pitch);
+  const sh=shake>.001 && !reducedMotion.matches?shake*8*(1-.89*close):0;
+  const tx=(camX*fx+(rabbit.x-camX*fx)*close)+Math.sin(gtime*52)*sh;
+  const tz=-(camY+(rabbit.y-camY)*close+ahead)+Math.cos(gtime*47)*sh, ty=ty0;
+  const azimuth=home?0:L(STREET_CAMERA_YAW+(moment.azimuth-STREET_CAMERA_YAW)*close,0);
+  const arm=dist*Math.cos(pitch);
+  EYE[0]=tx+arm*Math.sin(azimuth);EYE[1]=ty+dist*Math.sin(pitch);EYE[2]=tz+arm*Math.cos(azimuth);
   mlookAt(VIEW, EYE[0], EYE[1], EYE[2], tx, ty, tz);
   mmul(VP, PRJ, VIEW);
   updateFrustum();
@@ -3137,7 +3199,7 @@ function addDecor() {
   const first=Math.floor((camY-300)/Street.period),last=Math.floor((camY+1080)/Street.period);
   for(let row=first;row<=last;row++){
     if((row+TM)%3!==0)continue;
-    const y=row*Street.period+330, lots=Street.buildings(row);
+    const y=row*Street.period+353, lots=Street.buildings(row);
     const left=lots[0].x1+6,right=lots[1].x0-6, wire=rgb('#5d6060');
     const height=TM===3?106:93, sag=19;
     if(!visibleWithShadow((left+right)*.5,height*.5,-y,(right-left)*.5+6,height*.5+3,7))continue;
@@ -3161,7 +3223,7 @@ function addDecor() {
   const j0 = Math.floor((camY - 600) / 190), j1 = Math.ceil((camY + 1900) / 190), W = _decW || (_decW = new Float32Array(16));
   for (let j = j0; j <= j1; j++) for (const sd of [-1, 1]) {
     const hv=hashN(j*2.3,sd*5.7),hv2=hashN(j*3.7,sd*1.3),y=j*190+95,z=-y;
-    const road=Street.road(y),x=hv>.55?sd*822:road.center+sd*(road.half+6);
+    const road=Street.road(y),x=hv>.55?sd*(Street.edge-28):road.center+sd*(road.half+6);
     const crossing=Math.abs(y-Math.round(y/Street.period)*Street.period);
     if(crossing<95 || !visibleWithShadow(x,54,z,28,58,30))continue;
     W.fill(0); W[0] = W[5] = W[10] = W[15] = 1; W[12] = x; W[14] = z;
@@ -3378,6 +3440,8 @@ function renderGL() {
   if(studio)pushRabbit();
   gl.viewport(0, 0, glc.width, glc.height);
   updateCamera();
+  if(!studio)pushRabbit();
+  prepareEyeRays();
   gl.clearColor(T.fog[0], T.fog[1], T.fog[2], 1); gl.clearStencil(0); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
   // 天空
@@ -3397,6 +3461,7 @@ function renderGL() {
     g.theme=T;g.studio=studio;
   }
   gl.uniform1f(uloc(g,'uTime'),gtime);gl.uniform2f(uloc(g,'uCen'),EYE[0],EYE[2]-600);
+  setLaserLight(g);
   gl.bindVertexArray(groundVAO); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   if (typeof drawTrailGL === 'function') drawTrailGL();
   drawThreatGround();
@@ -3405,7 +3470,7 @@ function renderGL() {
   if(studio)previousLayout.length=0;
   else {addDecor();drawStreetProps();addCharacters();}
   // 受光物体
-  gl.useProgram(progLit); setLitUniforms(progLit);
+  gl.useProgram(progLit); setLitUniforms(progLit);setLaserLight(progLit);
   for(const batch of [BB.bld,BB.drum,BB.vault,BB.box])drawBatch(batch,true,reuseBuildings?batch.buildingCount:0);
   drawBatch(BB.cap); drawBatch(BB.sph); drawBatch(BB.capHi); drawBatch(BB.sphHi); drawBatch(BB.torso);drawBatch(BB.head);
   if (typeof drawEarsGL === 'function') drawEarsGL(false);
@@ -3419,6 +3484,7 @@ function renderGL() {
   if (typeof drawEarsGL === 'function') drawEarsGL(true);
   gl.disable(gl.STENCIL_TEST);
   if (typeof drawSwooshGL === 'function') drawSwooshGL();
+  drawEyeLaserGL();
   gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
 }
 /* ========== 3D 路人：低模"人偶"（胶囊 + 球体拼成），按状态摆姿势 ========== */
@@ -3455,7 +3521,12 @@ function pushPerson(p) {
   const ch = p.ch, pal = p.flash > 0 ? ch.w : ch, st = p.st, sc = p.sc, fat = p.type === 1, kid = p.type === 2, gold = p.type === 3, boss = p.type === 4;
   const S = BB.sph, C = BB.cap, spc = pal.spec || 0;
   const yaw=st===0?p.facing:(st===3||st===4||st===5)?Math.atan2(rabbit.x-p.x,rabbit.y-p.y):p.yaw;
-  let phi = 0, pv = 24 * sc, py = p.z + (st === 0 ? Math.abs(Math.sin(p.ph)) * 0.9 * sc : 0), hs = 1;
+  const walk=st===0?p.walk:st===4 && !p.cheer?.75:0;
+  const wind=p.attack?sstep(0,p.attack.wind,p.attack.t):0;
+  const charging=p.attack?.kind==='rush' && p.attack.t>p.attack.wind;
+  const release=st===0?clamp(p.followThrough/.34,0,1):0;
+  let phi=-.15*walk+.17*wind-.39*Number(charging)-.21*release;
+  let pv=24*sc, py=p.z+(1-Math.cos(p.ph*2))*1.45*walk*sc-2*wind*sc, hs=1;
   if (st === 1) phi = p.rot;
   else if (st === 2) { phi = p.side * Math.PI / 2; pv = 0; py = 5.4 * sc; if (p.lieT > 4.3) hs = Math.max(0.01, (5 - p.lieT) / 0.7); }
   const persona=p.type===0?ch.persona:-1;
@@ -3466,14 +3537,21 @@ function pushPerson(p) {
   if(!visiblePose(_PW,31,27,38,28))return;
 
   const R = fat ? 6.4 : boss ? 6.0 : kid ? 4.7 : 5.1, hd = kid ? 1.3 : persona>=0 ? 1.24 : 1, hy = kid ? 41.2 : 43.2, ph = p.ph;
+  const articulated=Math.abs(p.x-camX)<255 && p.y<camY+590;
+  const gaitReach=(fat?9:boss?11:kid?13.5:12)*walk;
   /* ---- 腿 ---- */
-  const amp = st === 0 ? 5.5 : st === 3 ? 1.6 : st === 4 ? (p.cheer ? 0 : 5.5) : 0;
   for (let k = -1; k <= 1; k += 2) {
-    const a = ph + (k > 0 ? 0 : Math.PI), sn = Math.sin(a), lift = amp > 0 ? Math.max(0, Math.cos(a)) * 3 : 0;
-    let fx = k * R * 0.52, fy = 2.4 + lift, fz = sn * amp;
+    const a=ph+(k<0?Math.PI:0), stride=Math.sin(a), lift=Math.max(0,Math.cos(a))*7.4*walk;
+    const hip=k*R*.55, brace=(wind+release*.45)*(charging?2.5:5.2);
+    let fx=hip+k*(walk*.8+brace*.38),fy=2.4+lift,fz=stride*gaitReach+k*brace;
     if (st === 1) { const b = p.rot * 1.3 + k * 1.7; fx = k * 4.5; fz = Math.sin(b) * 8; fy = 5 + Math.abs(Math.cos(b)) * 8; }
     else if (st === 2) { fx = k * 3.6; fy = 2.4; fz = 0; }
-    pushCapsule(C, _PW, k * R * 0.52, 25, 0, fx, fy, fz, 2.4, pal.pants, 0);
+    else if(st===3){fy+=Math.max(0,Math.sin(a))*2.3;fz=3+Math.cos(a)*3.2;}
+    if(articulated && st!==2){
+      const kneeX=(hip+fx)*.5+k*.6,kneeY=12.4+lift*.46,kneeZ=fz*.51+2.6+lift*.55;
+      pushCapsule(C,_PW,hip,24.9,0,kneeX,kneeY,kneeZ,2.75,pal.pants,0);
+      pushCapsule(C,_PW,kneeX,kneeY,kneeZ,fx,fy,fz,2.15,pal.pants,0);
+    }else pushCapsule(C,_PW,hip,24.9,0,fx,fy,fz,2.4,pal.pants,0);
     pushSphere(S, _PW, fx, fy - 0.2, fz + 1.5, 2.8, 2.2, 4.2, pal.shoe, 0.2);
   }
   /* ---- 躯干 ---- */
@@ -3487,13 +3565,26 @@ function pushPerson(p) {
     else if (st === 3) { hx = k * (R + 3); hy2 = 44 + Math.sin(ph + k) * 3; hz = 8; }
     else if (st === 1) { hx = k * (R + 11); hy2 = 42 + Math.sin(p.rot * 1.6 + k) * 7; hz = Math.sin(p.rot * 1.1 + k * 2) * 5; }
     else if (st === 2) { hx = k * (R + 8.5); hy2 = 30; hz = 3; }
-    else if(persona>=0){
-      const swing=k*Math.sin(ph);
-      hx=k*(R+3+(persona===0?2:0));hy2=26+Math.max(0,swing)*(persona===2?9:5);hz=2+swing*(persona===2?10:7);
+    else{
+      const swing=-k*Math.sin(ph)*walk;
+      hx=k*(R+3+Math.abs(swing)*1.8);hy2=25.5+Math.max(0,swing)*6;hz=3+swing*(boss?13:11);
+      if(p.type===6 && k>0){hx=k*(R+1);hy2=31;hz=8+2*swing;}
+      if(rangedTypes.has(p.type) && k>0){hx=R+3.5;hy2=28+swing*2.8;hz=7+swing*4;}
+      if(wind>0 || release>0){
+        hx+=k*(wind*2.1+release*2.3);
+        hy2+=(k>0?14:7)*wind+release*6;
+        hz+=(charging?15:7)*wind+(k>0?17:9)*release;
+        if(p.attack?.kind==='net' && k>0)hz-=wind*12;
+      }
     }
-    else { hx = k * (R + 1.8); hy2 = 33 + Math.sin(ph + k) * 0.8; hz = 10.5 + Math.sin(ph + (k > 0 ? 0 : Math.PI)) * 1.5; }   // 僵尸式前伸
-    pushCapsule(C, _PW, k * (R + 0.8), 35.5, 0, hx, hy2, hz, 1.8, pal.shirt, 0);
+    const shoulder=k*(R+.8);
+    if(articulated && st!==2){
+      const elbowX=(shoulder+hx)*.5+k*1.1,elbowY=(35.5+hy2)*.5-3.3,elbowZ=hz*.46-2.9;
+      pushCapsule(C,_PW,shoulder,35.5,0,elbowX,elbowY,elbowZ,2.0,pal.shirt,0);
+      pushCapsule(C,_PW,elbowX,elbowY,elbowZ,hx,hy2,hz,1.65,pal.shirt,0);
+    }else pushCapsule(C,_PW,shoulder,35.5,0,hx,hy2,hz,1.8,pal.shirt,0);
     pushSphere(S, _PW, hx, hy2, hz, 2.3, 2.3, 2.3, pal.skin, 0.15);
+    if(k>0 && rangedTypes.has(p.type))pushRangedGear(p,_PW,hx,hy2,hz);
   }
   /* ---- 头 ---- */
   const hz0 = st === 0 ? 0.9 : 0.4, hr = 5.3 * hd, ez = hz0 + 4.7 * hd;
@@ -3544,7 +3635,6 @@ function pushPerson(p) {
     pushSphere(S,_PW,0,1.6,1,5.8,1.35,14,rgb('#e18155'),.2);
     for(const s of [-1,1]) for(const t of [-1,1]) pushSphere(S,_PW,s*4,.6,t*9,1.45,1.8,2,C_DARK,.1);
   }
-  if(rangedTypes.has(p.type))pushRangedGear(p,_PW);
   if (boss) {
     if (p.hp * 2 <= p.hp0) for (let k = -1; k <= 1; k += 2) pushCapsule(C, _PW, k * 4.4, hy + 3.6, ez, k * 1.2, hy + 2.2, ez + .1, 0.8, rgb('#3a1010'), 0);      // 狂暴：怒眉
     bossGear(ch.bm, pal, hy, hz0, hr, R, ez);
@@ -3716,7 +3806,15 @@ function pushRabbit() {
 
   const joyP = r.joy > 0 ? r.joy / 0.55 : 0, breathe = 1 + Math.sin(gtime * 3) * 0.02 * (1 - mv);
   const jx = mood === 'panic' ? Math.sin(gtime * 45) * 1.3 : 0;
-  hopY += SK.h; if (SK.q > 0) { sqy -= 0.1 * Math.sin((1 - SK.q / JUMP_DURATION) * Math.PI); sqx += 0.05; }
+  const lift=SK.h/JUMP_HEIGHT;
+  const loading=SK.q>0 && !SK.h?sstep(0,JUMP_WINDUP,JUMP_DURATION-SK.q):0;
+  const landingPress=clamp(SK.landing/.19,0,1);
+  if(SK.q>0 || landingPress>0){
+    hopY=SK.h;
+    sqy=1+.17*lift-.24*loading-.26*landingPress;
+    sqx=1-.06*lift+.14*loading+.15*landingPress;
+    bodyPhi+=.20*loading-.22*lift+.14*landingPress;
+  }
   if (SK.dash > 0) bodyPhi += 0.5;
   sqy-=r.spring;sqx+=r.spring*.54;hopY+=Math.max(0,-r.spring)*17;
   _bobY = hopY;
@@ -3733,6 +3831,11 @@ function pushRabbit() {
   if (mood === 'wail') { headPit -= 0.25; headRoll = Math.sin(liftT * 9) * 0.12; }
   else if (mood === 'panic') headRoll = Math.sin(gtime * 38) * 0.08; else if (mood === 'worry') headPit += 0.06;
   else if (mood === 'grin') headPit -= .045;
+  if(moment.strength>0 && state==='play' && !spinning && r.laser<=0){
+    const cameraSide=Math.atan2(EYE[0]-r.x,EYE[2]+r.y)-(Math.PI-r.yaw+RA.spin);
+    const glance=Math.atan2(Math.sin(cameraSide),Math.cos(cameraSide));
+    headYaw+=(clamp(glance,-1.08,1.08)-headYaw)*moment.strength*.88;
+  }
   mmul(_RH, _RW, xf(_XT2, 30, 0, headPit, headYaw, headRoll, 0, 0, 0));
   const B=_RW,Hh=_RH;
   const compact=currentCoat.ears==='lop'?1:currentCoat.ears==='tall'?-.65:currentCoat.ears==='perky'?.35:0;
@@ -3761,7 +3864,10 @@ function pushRabbit() {
     let hy=25.4+6*swing+3*stride, hz=18.2+8.5*swing;
     let fy=4.7+(5+stepSide*2.8)*liftPaw*stride;
     let fz=7.3+(-12*kick+stepSide*10*liftPaw+5*landing)*stride;
-    if(spinning){
+    if(SK.h>0){
+      hx=side*(10+12*lift);hy=27+7*lift;hz=17+5*lift;
+      fy=7+10*lift;fz=8+side*4*lift-6*lift;
+    }else if(spinning){
       const leading=side===r.spinDir;
       hx=side*(leading?25:18);hy=leading?36:26;hz=leading?11:13;
       fy=leading?5:11;fz=leading?10:-3;
@@ -3978,8 +4084,6 @@ function addCharacters() {
   for (const p of people) pushPerson(p);
   pushPickups(); pushBombs();
   drawEncounterModels();
-  pushRabbit();
-  drawEyeRays();
 }
 // 一批贴地三角形绘制所有预警。使用和角色相同的深度测试，楼体会遮住墙后的红线。
 let threatVertices=new Float32Array(4096),threatIndices=new Uint32Array(2048);
@@ -4063,12 +4167,13 @@ function drawThreatGround(){
     if(v.attack)rangedWarning(v.attack);
   }
   for(const cage of cages.values()){
-    if(cage.hp>0 && nearWorld(cage.x,cage.y,285,550))band(cage.x,cage.y,32+Math.sin(gtime*3+cage.variety)*1.6,2.8,cueColors[cage.style.kind]);
+    if(cage.hp && nearWorld(cage.x,cage.y,285,550))band(cage.x,cage.y,cage.style.halfWidth+10,2.7,[1,.61,.42,.75]);
   }
   if(rabbit.rage>0)band(rabbit.x,rabbit.y,59*rabbit.size,3.9,[1,.54,.22,.82]);
-  if(SK.q>0){
-    const f=1-SK.q/JUMP_DURATION;
-    band(rabbit.x,rabbit.y,44+92*f,3.1,[1,.8,.47,.75]);
+  if(SK.h>0){
+    const lift=SK.h/JUMP_HEIGHT, radius=39-14*lift;
+    band(rabbit.x,rabbit.y,radius,radius,[.10,.14,.23,.30-.13*lift]);
+    band(rabbit.x,rabbit.y,54-10*lift,2.7,[1,.88,.64,.72-.30*lift]);
   }
   for(const z of dangerZones){
     const x=z.kind==='snow'?z.tx:z.x,y=z.kind==='snow'?z.ty:z.y;
@@ -4100,6 +4205,19 @@ function drawDanger() {
   ctx.beginPath(); ctx.ellipse(g0.x, g0.y, rx, ry, 0, 0, TAU); ctx.stroke();
   ctx.strokeStyle = f > 0.5 ? (Math.sin(gtime * 18) > 0 ? '#ff3b3b' : '#ffd23f') : '#ffd23f';
   ctx.beginPath(); ctx.ellipse(g0.x, g0.y, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + TAU * f); ctx.stroke();
+}
+function drawJumpMotion(){
+  if(SK.h<=8)return;
+  const lift=SK.h/JUMP_HEIGHT, spread=35+8*lift;
+  ctx.strokeStyle='#fff3d6';ctx.lineCap='round';
+  ctx.globalAlpha=.28+.42*lift;
+  for(const side of [-1,1]){
+    const x=rabbit.x+side*spread*viewInputCos,y=rabbit.y+side*spread*viewInputSin;
+    const a=P(x,y,SK.h*.28),b=P(x,y,SK.h*.63);
+    ctx.lineWidth=2.8;
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+  }
+  ctx.globalAlpha=1;ctx.lineCap='butt';
 }
 function drawParts() {
   for (const q of parts) {
@@ -4150,36 +4268,6 @@ function paintLabel(text,color,x,y,size){
   const sprite=labelSprite(text,color), scale=size/LABEL_SIZE;
   const width=sprite.width*scale,height=sprite.height*scale;
   ctx.drawImage(sprite,x-width*.5,y-height*.5,width,height);
-}
-const floatTextBounds=new Float32Array(7*4);
-function drawTexts() {
-  if(!texts.length)return;
-  let used=0;
-  // Keep the latest action at its anchor; stack overlapping older messages around it.
-  for (let i=texts.length-1;i>=0;i--) {
-    const t=texts[i];
-    const a = P(t.x, t.y, t.z), f = t.t / t.life;
-    const pop = f < 0.15 ? 0.5 + f / 0.15 * 0.7 : f < 0.3 ? 1.2 - (f - 0.15) / 0.15 * 0.2 : 1;
-    const sz=24*t.size*pop;
-    if(a.y < -2*sz || a.y>h+2*sz || a.x < -sz || a.x>w+sz)continue;
-    const sprite=labelSprite(t.s,t.col), width=sprite.width*sz/LABEL_SIZE;
-    const halfWidth=Math.min(w*.5,(width-sz*.52)*.5+3), halfHeight=sz*.55+2;
-    const x=clamp(a.x,halfWidth,w-halfWidth);
-    const left=x-halfWidth,right=x+halfWidth, stackUp=a.y>Math.min(172,h*.32);
-    let y=clamp(a.y,halfHeight,h-halfHeight);
-    for(let slot=0;slot<used;slot+=4){
-      const top=floatTextBounds[slot+2],bottom=floatTextBounds[slot+3];
-      if(right<=floatTextBounds[slot] || left>=floatTextBounds[slot+1] || y+halfHeight<=top || y-halfHeight>=bottom)continue;
-      y=stackUp?top-halfHeight-3:bottom+halfHeight+3;
-      slot=-4;
-    }
-    if(y<halfHeight || y>h-halfHeight)continue;
-    floatTextBounds[used++]=left;floatTextBounds[used++]=right;
-    floatTextBounds[used++]=y-halfHeight;floatTextBounds[used++]=y+halfHeight;
-    ctx.globalAlpha = f > 0.7 ? 1 - (f - 0.7) / 0.3 : 1;
-    ctx.drawImage(sprite,x-width*.5,y-sz,width,2*sz);
-  }
-  ctx.globalAlpha = 1;
 }
 function drawDizzy() {                                   // 躺平的人头顶转小星星
   for (const p of people) {
@@ -4264,13 +4352,13 @@ function draw() {
   // The 2D canvas retains its pixels between presents. A clean vignette can be reused
   // until a particle, weather or screen resize changes this layer.
   const clue=state==='play'?nearEncounterCue():null;
-  const stillOverlay=!clue && !RUN.boss && TM!==1 && TM!==3 && !parts.length && !texts.length &&
+  const stillOverlay=!clue && !RUN.boss && SK.h<=0 && TM!==1 && TM!==3 && !parts.length &&
     FEV.t<=0 && SK.shield<=0 && grabN<=mobMax()*.5 &&
     !people.some(p=>(p.st===2 && p.lieT<=3.2) || (p.type===3 && (p.st===0 || p.st===3)));
   if(stillOverlay && overlayStatic)return;
   overlayStatic=stillOverlay;
   ctx.clearRect(0, 0, w, h);
-  drawDanger(); drawDizzy(); drawGoldSparkle(); drawShield(); drawFever(); drawParts(); drawTexts();
+  drawDanger(); drawDizzy(); drawGoldSparkle(); drawShield(); drawFever(); drawJumpMotion(); drawParts();
   drawWeather(); drawVignette();
   drawEncounterLabels(clue);
 }
@@ -4281,7 +4369,21 @@ const healthEl=$('rabbitHealth'), healthFill=healthEl.querySelector('i'), health
 let lastHealth=-1,lastPower='';
 const fmtT = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
-function showToast(s) { toastEl.textContent = s; toastEl.classList.remove('show'); void toastEl.offsetWidth; toastEl.classList.add('show'); }
+const NOTICE={combo:1,rescue:2,power:3,danger:4,boss:5,result:6};
+let noticeUntil=0, noticePriority=0;
+function takeBattleNotice(priority,duration){
+  const now=performance.now();
+  if(now<noticeUntil && priority<=noticePriority)return false;
+  noticePriority=priority;
+  noticeUntil=now+duration;
+  return true;
+}
+function showToast(message,priority){
+  if(!takeBattleNotice(priority,1100))return;
+  $('wave').classList.remove('show');
+  toastEl.textContent=message;
+  toastEl.classList.remove('show');void toastEl.offsetWidth;toastEl.classList.add('show');
+}
 let _bnT = 0;
 function bannerMsg(s) { const e = $('achToast'); e.innerHTML = s; e.classList.add('show'); clearTimeout(_bnT); _bnT = setTimeout(() => e.classList.remove('show'), 2300); }
 
@@ -4382,12 +4484,14 @@ function updateHud() {
 function resetGame() {
   streetProps.clear();treeBeds.clear();propDamage.clear();propRow=null;
   resetEncounters();resetPowerUps();RUN.netSnare=0;
-  people = []; parts = []; texts = []; pickups = []; bombs = [];
+  people = []; parts = []; pickups = []; bombs = [];
+  noticeUntil=0;noticePriority=0;
+  toastEl.classList.remove('show');$('wave').classList.remove('show');
   score = 0; gtime = 0; ptime = 0; combo = 0; comboT = 0; maxCombo = 0; grabN = 0; shake = 0; hitstop = 0; spawnT = 0; liftT = 0;
   Object.assign(rabbit,{x:0,y:0,vx:0,vy:0,z:0,spin:0,spinCD:0,earUp:1,hurt:0,sq:0,face:0,joy:0,
     spring:0,springV:0,bumpPose:0,bumpX:0,bumpY:0,bumpAtX:0,bumpAtY:0,wallHeld:false,twirl:0,recoil:0,glint:0,gait:0,spinSpan:0,spinDir:1,lastSpinDir:-1,turnDir:1,turnMemory:0,turnArc:0,inputYaw:null,hp:RABBIT_HP,hitGuard:0,size:1,rage:0,laser:0,shoveCD:0});
   for(const [i,joint] of earJoints.entries()) Object.assign(joint,{x:i?-16:16,y:-3,h:86});
-  SK.dash = 0; SK.q = 0; SK.shield = 0; SK.h = 0;
+  SK.dash=0;SK.q=0;SK.shield=0;SK.h=0;SK.landing=0;
   camX=0;camY=0;trail=[];rabbit.yaw=state==='menu' && menuMode==='still'?Math.PI-wardYaw:Math.PI;resetEars();
   if(state==='play' || state==='menu')syncStreetProps();
   if(state==='play')syncEncounters(propRow);
@@ -4405,14 +4509,13 @@ function beginRun() {
   ['home', 'lvsel', 'ward', 'skl', 'ach', 'over', 'pause', 'cards', 'brief', 'help'].forEach(id => $(id).classList.add('hidden'));
   setTheme(RUN.map); state = 'play'; menuMode = 'demo'; setCamMode('game'); PREV_SKIN = null;
   resetGame(); refreshScore(); $('hud').classList.remove('hidden');
-  if (!RUN.lv) showToast('开拍！');
   if (!SAVE.seenHelp) { SAVE.seenHelp = true; saveNow(); $('help').classList.remove('hidden'); paused = true;$('helpClose').focus({preventScroll:true}); }
   else gameEl.focus({preventScroll:true});
 }
 function startLevel(i) { setupRun('level', i); beginRun(); }
 function startEndless(m) { setupRun('endless', m); beginRun(); }
 function restartRun() { if (RUN.lv) startLevel(RUN.lv.i); else startEndless(RUN.map); }
-function endGame() { enterLift(); RUN.lifted = true; showToast('被抬走啦！！'); }
+function endGame() { enterLift(); RUN.lifted = true; showToast('被抬走啦！',NOTICE.result); }
 
 /* ---------- 局内升级三选一 ---------- */
 function showCards(list) {

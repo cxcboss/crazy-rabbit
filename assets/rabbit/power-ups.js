@@ -1,30 +1,36 @@
 'use strict';
 
-const LASER_DURATION=6, LASER_RANGE=226, JUMP_DURATION=.82, JUMP_HEIGHT=108, SHOVE_CD=1.45;
+const LASER_DURATION=6, LASER_RANGE=226, JUMP_DURATION=1.05, JUMP_WINDUP=.105, JUMP_HEIGHT=155, SHOVE_CD=1.45;
 const vehicles=[];
 let nextVehicleAt=32, nextVehicleKind='patrol';
-const beam={on:false,ax:0,ay:0,bx:0,by:0,ux:0,uy:1,z:0,spark:0};
+const beam={on:false,ax:0,ay:0,bx:0,by:0,ux:0,uy:1,age:0,blocked:false,spark:0};
+const beamOrigin={x:0,y:0},beamTarget={x:0,y:0};
 
 function resetPowerUps(){
   vehicles.length=0;nextVehicleAt=32;nextVehicleKind='patrol';
-  beam.on=false;beam.spark=0;
+  beam.on=false;beam.age=0;beam.spark=0;
+  resetEyeTrail();
 }
 function startEyeLaser(){
   const fresh=rabbit.laser<=0;
   rabbit.laser=LASER_DURATION;
   if(!fresh)return;
-  showToast('激光眼');
-  addText('激光眼！',rabbit.x,rabbit.y,111,'#ffc1df',1.28);
+  beam.age=0;
+  showToast('激光眼',NOTICE.power);
+  highlightMoment('laser');
   sfx.laser();
 }
 function updateEyeLaser(dt,realDt=dt){
   beam.on=rabbit.laser>0;
   if(!beam.on)return;
+  beam.age+=realDt;
   const aim=rabbit.yaw-rabbit.twirl, ux=Math.sin(aim), uy=Math.cos(aim);
   const fromX=rabbit.x+ux*24*rabbit.size,fromY=rabbit.y+uy*24*rabbit.size;
-  const endX=rabbit.x+ux*LASER_RANGE,endY=rabbit.y+uy*LASER_RANGE;
-  const fraction=Street.clipEar({x:fromX,y:fromY},{x:endX,y:endY},2);
-  beam.ax=fromX;beam.ay=fromY;beam.ux=ux;beam.uy=uy;beam.z=(78+SK.h)*rabbit.size;
+  const reach=24*rabbit.size+(LASER_RANGE-24*rabbit.size)*sstep(0,.15,beam.age);
+  const endX=rabbit.x+ux*reach,endY=rabbit.y+uy*reach;
+  beamOrigin.x=fromX;beamOrigin.y=fromY;beamTarget.x=endX;beamTarget.y=endY;
+  const fraction=Street.clipEar(beamOrigin,beamTarget,2);
+  beam.ax=fromX;beam.ay=fromY;beam.ux=ux;beam.uy=uy;beam.blocked=fraction<.999;
   beam.bx=fromX+(endX-fromX)*fraction;beam.by=fromY+(endY-fromY)*fraction;
   const {ax,ay,bx,by}=beam;
   for(const p of people){
@@ -43,14 +49,15 @@ function updateEyeLaser(dt,realDt=dt){
     if(segmentContact(ax,ay,bx,by,p.x,p.y,Math.max(p.rx,p.ry)+6)<Infinity)damageStreetProp(p,ux,uy,390);
   }
   for(const cage of cages.values()){
-    if(cage.hp>0 && cage.style.kind==='wood' && segmentContact(ax,ay,bx,by,cage.x,cage.y,25)<Infinity)hitCage(cage,'ear');
+    if(cage.hp>0 && segmentContact(ax,ay,bx,by,cage.x,cage.y,25)<Infinity)hitCage(cage);
   }
   for(const shot of shots){
     if(!shot.friendly && segmentContact(ax,ay,bx,by,shot.x,shot.y,11)<Infinity)reflectStreetShot(shot);
   }
   beam.spark-=dt;
-  if(beam.spark<=0 && fraction<.999){
-    beam.spark=.17;addPart('star',bx,by,beam.z,0,0,25,.22,'#ffb6db',5);
+  if(beam.spark<=0 && beam.blocked){
+    beam.spark=.10;
+    addPart('star',bx,by,38+SK.h,0,0,34,.18,'#ffe3ad',4.6);
   }
   rabbit.laser=Math.max(0,rabbit.laser-realDt);
   if(!rabbit.laser)beam.on=false;
@@ -75,7 +82,13 @@ function useShove(){
     }
   }
   for(const ball of marbles.values())if(inFront(ball))pushMarble(ball,ux,uy,425);
-  for(const cage of cages.values())if(cage.hp && inFront(cage))hitCage(cage,'ear');
+  let rescue=null, rescueDistance=(CAGE_REACH+(rabbit.size-1)*25)**2;
+  for(const cage of cages.values()){
+    if(!cage.hp)continue;
+    const distance=(cage.x-rabbit.x)**2+(cage.y-rabbit.y)**2;
+    if(distance<=rescueDistance && !Street.firstWall(rabbit,cage,0)){rescue=cage;rescueDistance=distance;}
+  }
+  if(rescue)hitCage(rescue);
   for(const prop of streetProps.values())if(!prop.flight && prop.cd<=0 && inFront(prop))damageStreetProp(prop,ux,uy,615);
   for(const v of vehicles)if(v.st===0 && v.cd<=0 && inFront(v))hitVehicle(v,ux,uy,1);
   for(const shot of shots)if(!shot.friendly && inFront(shot))reflectStreetShot(shot);
@@ -91,7 +104,6 @@ function spawnStreetVehicle(kind){
   const v={...site,kind,hp,hp0:hp,width:kind==='tank'?31:27,st:0,yaw:Math.PI,attack:null,
     phase:'approach',t:0,reload:1,cd:0,flash:0,vx:0,vy:0,pathT:0,target:null,spent:false};
   vehicles.push(v);
-  addText(kind==='tank'?'泡泡坦克！':'警车逼近！',v.x,v.y,69,'#ffd291',1.04);
   sfx.warning(true);
   return v;
 }
@@ -101,13 +113,12 @@ function hitVehicle(v,ux,uy,amount=1){
   v.vx=ux*(v.kind==='tank'?75:133);v.vy=uy*(v.kind==='tank'?75:133);
   if(v.hp){
     v.attack=null;v.phase='recover';v.t=.65;
-    sfx.prop('tin',false);addText('车身受损',v.x,v.y,62,'#ffe2ac',.84);
+    sfx.prop('tin',false);
     return true;
   }
   v.st=2;v.attack=null;v.t=3.1;v.vx*=1.5;v.vy*=1.5;
   score+=v.kind==='tank'?18:10;scoreDirty=true;
   sfx.prop('tin',true);stars(v.x,v.y,31,7);dust(v.x,v.y,12,8);
-  addText('载具停摆！',v.x,v.y,68,'#ffd584',1.16);
   const site=Street.free(v.x,v.y,9);
   pickups.push({...site,kind:'coin',golden:true,z:18,vx:0,vy:0,vz:130,t:0,val:5,ph:2});
   if(v.kind==='tank')dropStreetItem('laser',v.x+24,v.y);

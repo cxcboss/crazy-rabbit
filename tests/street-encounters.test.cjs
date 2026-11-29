@@ -3,12 +3,14 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 const trial = process.env.TRIAL_URL || pathToFileURL(path.join(__dirname, '..', 'rabbit_game.html')).href;
 
-test('trial menu, four cage routes, counterattacks, timed powers and vehicles', { timeout: 65000 }, async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+test('trial menu, direct rescues, crowd feedback, camera and battle effects', { timeout: 65000 }, async () => {
+  const browser=process.env.BROWSER_ENGINE==='webkit'
+    ? await webkit.launch()
+    : await chromium.launch({ channel:'chrome',headless:true });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     const errors = [];
@@ -52,8 +54,8 @@ test('trial menu, four cage routes, counterattacks, timed powers and vehicles', 
       function step(fn, seconds) {
         for (let i = 0; i < Math.ceil(seconds * 60); i++) fn(1 / 60);
       }
-      function fresh() {
-        startEndless(0);
+      function fresh(map=0) {
+        startEndless(map);
         paused = cardOpen = false;
         RUN.grace = 0; spawnT = 10000;
         people = []; shake = hitstop = 0;
@@ -81,13 +83,21 @@ test('trial menu, four cage routes, counterattacks, timed powers and vehicles', 
       }
 
       fresh();
+      draw();
+      const firstCue = nearEncounterCue();
+      require(firstCue?.cage.style.kind === 'wood' && !firstCue.close &&
+        labelCache.has('#fff9e5|救救我！'), '街道开局能看见笼顶的求救气泡，远处只显示求救');
       const wood = cageOf('wood');
-      place(wood.x, wood.y - 66);
-      shove(wood);
-      require(wood.hp === 1 && cageHistory.get(wood.key) === 1, '第一次推撞让木条笼松动');
-      step(tickEncounters, .32);
-      preserveRandom(.1, () => shove(wood));
-      require(wood.hp === 0 && kits[0]?.mode === 'follow', '第二次推撞开笼并获得短时伙伴');
+      place(wood.x + 149, wood.y);
+      const block = moveRabbitOnStreet(-215, 0);
+      require(block.blocker?.cage === wood && block.nx === 1 &&
+        rabbit.x >= wood.x + wood.style.halfWidth + 6 + BODY_CLEARANCE - .01, '高速横移也被笼子挡住');
+      draw();
+      require(nearEncounterCue()?.close && labelCache.has('#ffdfae|推撞开门'), '靠近才显示推撞提示');
+      face({x:rabbit.x+75,y:rabbit.y});
+      preserveRandom(.1, () => useShove());
+      require(wood.hp === 0 && kits[0]?.mode === 'follow' &&
+        toastEl.textContent.includes('帮忙') && moment.kind==='rescue', '背对笼子也能一键解救，首次救援触发特写');
       const ally = kits[0];
       const foe = newPerson(ally.x, ally.y + 23, 0);
       people = [foe];
@@ -99,49 +109,47 @@ test('trial menu, four cage routes, counterattacks, timed powers and vehicles', 
       require(!kits.includes(ally), '逃走的小兔离场');
       syncEncounters(9);
       syncEncounters(0);
-      require(cageOf('wood').hp === 0, '走远折返后同一笼子仍然敞开');
+      require(cageOf('wood').hp === 0, '走远折返后同一个笼子仍然打开');
 
-      fresh();
-      const lure = cageOf('lure');
-      place(lure.x, lure.y - 75);
-      shove(lure);
-      require(lure.hp === 1, '警卫笼挡住玩家直接攻击');
-      step(tickEncounters, .4);
-      const guard = lure.guard;
-      require(guard?.type === 8, '警卫笼附近出现弹丸手');
-      guard.skillT = 0;
-      const distance = Math.hypot(rabbit.x - guard.x, rabbit.y - guard.y);
-      const starting = updateThreat(guard, .016, distance);
-      require(starting && guard.attack?.kind === 'foam' && shots.length === 0, '弹丸手先预警');
-      updateThreat(guard, .85, distance);
-      step(tickStreetShots, .85);
-      require(lure.hp === 0 && shots.length === 0, '玩家把敌方弹丸引到警卫笼门锁');
-
-      fresh();
-      const plate = cageOf('plate');
-      place(plate.plate.x, plate.plate.y);
-      shove(plate);
-      require(plate.hp === 1, '机关笼挡住推撞');
-      preserveRandom(.98, () => step(tickEncounters, .85));
-      require(plate.hp === 0 && kits[0]?.mode === 'escape', '踩踏板打开机关笼，小兔也可直接逃走');
-
-      fresh();
-      const ram = cageOf('ram'), ball = marbles.get(ram.key);
-      place(ball.x, ball.y - 48);
-      shove(ball);
-      require(Math.hypot(ball.vx, ball.vy) > 300, '推撞能使撞击丸滚动');
-      step(tickMarbles, .9);
-      require(ram.hp === 0 && pickups.some(item => item.kind === 'rage'), '撞击丸按真实路径砸开重门笼');
+      for (const kind of ['iron','mint','heavy']) {
+        fresh();
+        const cage = cageOf(kind);
+        place(cage.x - cage.side*94,cage.y);
+        preserveRandom(.98, () => shove(cage));
+        require(cage.hp===0 && kits[0]?.mode==='escape', '靠近一次推撞直接打开 '+kind+' 笼');
+      }
       const giantGift = pickups.find(item => item.kind === 'rage');
       place(giantGift.x, giantGift.y);
       step(updatePickups, .65);
       step(tickRabbitVitals, .43);
-      require(rabbit.size > 1.49 && rabbit.rage > 0, '拾取狂暴道具会长大');
+      require(rabbit.size > 1.49 && rabbit.rage > 0, '救出重笼小兔后可拾取狂暴');
       const strongFoe = newPerson(rabbit.x, rabbit.y + 40, 1);
       knockOut(strongFoe, 0, 1, 420, false);
       require(strongFoe.st === 1, '巨兔能一击拍飞原本需要两下的敌人');
       step(tickRabbitVitals, 8.4);
       require(rabbit.rage === 0 && rabbit.size === 1, '狂暴结束后回到原尺寸');
+
+      fresh();
+      const ball = [...marbles.values()].find(item=>item.row>=0);
+      place(ball.x, ball.y - 57);
+      shove(ball);
+      require(Math.hypot(ball.vx,ball.vy)>300, '撞击丸仍可单独推滚');
+
+      for(let map=0;map<4;map++){
+        fresh(map);
+        let clear=true;
+        for(let row=-2;row<=2;row++){
+          const route={x:0,y:row*Street.period};
+          Street.move(route,Street.parallel,0,BODY_CLEARANCE);
+          Street.move(route,0,Street.period,BODY_CLEARANCE);
+          Street.move(route,-Street.parallel,0,BODY_CLEARANCE);
+          clear &&= Math.abs(route.x)<.1 && Math.abs(route.y-(row+1)*Street.period)<.1;
+          const lane={x:0,y:row*Street.period+382};
+          Street.move(lane,Street.parallel,0,BODY_CLEARANCE);
+          clear &&= Math.abs(lane.x-Street.parallel)<.1;
+        }
+        require(clear && Street.roadHalf>170, '加宽的主路、横巷和侧街可通行，地图 '+map);
+      }
 
       fresh();
       const shed = [...streetProps.values()].find(prop => prop.row === 0 && prop.def.shape === 'shed');
@@ -183,7 +191,7 @@ test('trial menu, four cage routes, counterattacks, timed powers and vehicles', 
       rabbit.yaw = 0; rabbit.twirl = 0;
       const close = newPerson(0, 135, 6), far = newPerson(0, 335, 1);
       people = [close, far];
-      updateEyeLaser(.02);
+      updateEyeLaser(.16);
       require(close.hp === 2 && far.hp === 2 && beam.on, '激光伤害有距离限制');
       for (let i = 0; i < 5; i++) { gtime += .02; updateEyeLaser(.02); }
       require(close.hp === 2, '激光有单目标受击间隔');
@@ -198,6 +206,27 @@ test('trial menu, four cage routes, counterattacks, timed powers and vehicles', 
       updateEyeLaser(.02);
       require(behindWall.y - rabbit.y < LASER_RANGE && behindWall.hp === 2 &&
         Math.abs(beam.by - (wall.y0 - 2)) < .5, '射线在墙面截断，不伤墙后射程内的敌人');
+      fresh();
+      place(0,35);
+      rabbit.yaw=0;
+      startEyeLaser();updateEyeLaser(.18);
+      function pixelAt(x,y){
+        const p=P(x,y,0), pixel=new Uint8Array(4);
+        gl.readPixels(Math.round(p.x*glc.width/w),Math.round((h-p.y)*glc.height/h),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+        return pixel;
+      }
+      renderGL();
+      const lit=pixelAt(31,174);
+      require(laserArt.source[3]>0 && laserVertexCount>200, '双眼的光束、亮芯和光晕实际绘制');
+      beam.on=false;renderGL();
+      const unlit=pixelAt(31,174);
+      require(lit[0]-unlit[0]>24 && lit[2]-unlit[2]>8, '激光改变真实地面像素的红色和蓝色亮度');
+      rabbit.spin=.8;
+      for(let i=0;i<10;i++){
+        gtime+=.016;rabbit.twirl+=.28;
+        updateEyeLaser(.016);renderGL();
+      }
+      require(laserArt.count>5 && laserVertexCount>370, '旋转后的激光留下多帧渐隐扇形拖尾');
       people = [];
       for (let i = 0; i < 360; i++) updateEyeLaser(.005, 1 / 60);
       require(rabbit.laser === 0 && !beam.on, '慢动作期间激光仍按 6 秒真实游戏时间结束');
@@ -237,36 +266,54 @@ test('trial menu, four cage routes, counterattacks, timed powers and vehicles', 
       moment.cooldown = 0;
       knockOut(boss, 0, 1, 420, false);
       require(moment.kind === 'boss' && !highlightMoment('chain'), 'Boss 高光和其他特写共享冷却');
-      advanceMoment(.25);
-      require(moment.strength > .95, '特写平滑进入峰值');
-      advanceMoment(.53);
-      require(moment.strength === 0 && moment.kind === '', '特写在一秒内回到日常视角');
+      require($('wave').classList.contains('show'), 'Boss 提示保留其独立展示时段');
+      showToast('8 连拍！',NOTICE.combo);
+      require($('wave').classList.contains('show') && !toastEl.classList.contains('show'), '低优先级连击提示无法挤掉 Boss');
+      const standard=()=>Math.abs(P(rabbit.x,rabbit.y,83).y-P(rabbit.x,rabbit.y,0).y);
+      updateCamera();
+      const distant=standard(), eyeX=EYE[0];
+      advanceMoment(.25);updateCamera();
+      require(moment.strength>.98 && standard()>distant*1.5 && Math.abs(EYE[0]-eyeX)>65, '特写放大兔子并从明显不同的角度拍摄');
+      const savedTime=gtime;
+      update(1/30);
+      require(gtime-savedTime<.017, '特写期间战斗速度确实降低');
+      advanceMoment(MOMENT_DURATION);
+      require(moment.strength===0 && moment.kind==='', '特写结束平滑回到日常视角');
 
       fresh();
-      SK.id='quake'; SK.cd = 0;
+      SK.id='quake'; SK.cd=0;
       useSpecial();
-      step(tickSpecial, JUMP_DURATION / 2);
-      require(SK.h > 105, '兔子跳达到 108 单位高度');
-      step(tickSpecial, JUMP_DURATION / 2 + .06);
-      require(SK.h === 0 && SK.q <= 0, '兔子跳落地后状态归零');
-      texts.length = 0;
-      addText('三连拍！', rabbit.x, rabbit.y, 100, '#fff3a3', 1.2);
-      addText('激光眼！', rabbit.x, rabbit.y, 100, '#ffc1df', 1.2);
-      for (const text of texts) text.t = .24;
-      floatTextBounds.fill(0);
-      updateCamera(); drawTexts();
-      require(floatTextBounds[7] > floatTextBounds[6] &&
-        (floatTextBounds[7] < floatTextBounds[2] || floatTextBounds[6] > floatTextBounds[3]), '同位置的连击与道具提示错开，不叠字');
+      step(tickSpecial,.06);
+      require(SK.h===0 && SK.q>0, '兔子跳先蓄力');
+      step(tickSpecial,.53);
+      require(SK.h>150, '兔子跳达到约 155 单位高度');
+      step(tickSpecial,.46);
+      require(SK.h===0 && SK.q===0 && SK.landing>0, '落地高度归零并进入落地压缩');
+
+      fresh();
+      const walker=newPerson(24,235,1);
+      walker.sp=40;
+      people=[walker];
+      step(update,.2);
+      require(walker.walk>.5 && walker.y<233,'敌人移动距离驱动跑步循环');
+      updateCamera();
+      BB.cap.n=0;pushPerson(walker);
+      const stride=BB.cap.data.slice(0,8*STRIDE);
+      const joints=BB.cap.n;
+      walker.ph+=Math.PI*.65;
+      BB.cap.n=0;pushPerson(walker);
+      require(joints>=9 && stride.some((value,i)=>value!==BB.cap.data[i]),'近处敌人的膝盖和手肘真实改变模型关节姿态');
       require(gl.getError() === 0, 'WebGL 无错误');
       return out;
     });
     for (const check of checks) console.log('✓ '+check);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    assert.equal(await page.evaluate(() => {
-      startEndless(0); paused=false;
-      return highlightMoment('rage');
-    }), false);
     assert.deepEqual(errors, []);
+    const reducedPage=await browser.newPage({reducedMotion:'reduce'});
+    await reducedPage.goto(trial);
+    assert.deepEqual(await reducedPage.evaluate(() => {
+      startEndless(0);paused=false;
+      return [reducedMotion.matches,highlightMoment('rage')];
+    }),[true,false]);
   } finally {
     await browser.close();
   }
