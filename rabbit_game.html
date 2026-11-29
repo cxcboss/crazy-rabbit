@@ -264,9 +264,11 @@ button{font-family:inherit;cursor:pointer}
       </div>
       <div class="waveTicket"><span id="sub"></span><time id="runClock"></time></div>
       <div id="wbar" class="hidden"><i></i><b></b><b></b><span></span></div>
+      <div id="rabbitHealth" role="progressbar" aria-label="兔子体力" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span>♥</span><b><i></i></b><strong>100</strong></div>
       <div id="mob" class="threatStrip"><i></i><span></span></div>
-      <div id="boss" class="threatStrip hidden"><i></i><span></span></div>
+      <div id="powerStatus" class="hidden"></div>
     </div>
+    <div id="boss" class="hidden" role="progressbar" aria-label="Boss 体力"><strong></strong><div><i></i><span></span></div></div>
     <div id="wave"><b></b><span></span></div><div id="toast"></div>
     <div id="movePad" aria-hidden="true">
       <i class="moveTick n"></i><i class="moveTick e"></i><i class="moveTick s"></i><i class="moveTick w"></i><i class="moveKnob"></i>
@@ -276,6 +278,7 @@ button{font-family:inherit;cursor:pointer}
       <button id="spinBtn" class="actionKey" type="button" aria-label="发动旋风">
         <span class="pawMark" aria-hidden="true"><i class="toe"></i><i class="toe middle"></i><i class="toe end"></i><i class="pawPad"></i></span><span class="actionLabel"><strong>旋风</strong><small></small></span><kbd class="keyCap" aria-hidden="true">空格</kbd>
       </button>
+      <button id="shoveBtn" class="actionKey" type="button" aria-label="推撞"><i class="shoveMark" aria-hidden="true"></i><span class="actionLabel"><strong>推撞</strong><small></small></span><kbd class="keyCap" aria-hidden="true">F</kbd></button>
       <div id="fev" aria-label="狂热进度"><span>狂热</span><b><i></i></b></div>
     </div>
   </div>
@@ -366,9 +369,10 @@ button{font-family:inherit;cursor:pointer}
       <h3>玩法</h3>
       <ul>
         <li>拖动左下摇杆，急转弯甩耳。也能从下半屏空地起拖。拐进横巷能绕楼，借墙反弹能接连击。</li>
-        <li>被围得越紧，移动越慢。右下点「旋风」清场，上方按钮释放已装备的特技。</li>
+        <li>被围得越紧，移动越慢。右下点「旋风」清场，「推撞」能推球和撞开道具，上方释放已装备的特技。</li>
         <li>靠近胡萝卜即可拾取。连续拍飞会进入狂热，升级时选一张成长卡。</li>
         <li>遇到红色冲锋线就横移；持盾路人要绕到侧后方，或用旋风、特技破防。</li>
+        <li>笼边会提示开法。弹丸可用甩耳、旋风或金钟罩反弹，看到捕网先横移。</li>
         <li>闯关有三波。无尽从 2 分 30 秒起出现 Boss，此后每 90 秒再来一只。</li>
       </ul>
       <button class="btn red" id="helpClose">知道啦</button>
@@ -379,6 +383,9 @@ button{font-family:inherit;cursor:pointer}
 <script src="assets/rabbit/face-paint.js"></script>
 <script src="assets/audio/samples.js"></script>
 <script src="assets/audio/engine.js"></script>
+<script src="assets/rabbit/encounters.js"></script>
+<script src="assets/rabbit/power-ups.js"></script>
+<script src="assets/rabbit/encounter-art.js"></script>
 <script id="street-rules">
 'use strict';
 // 地块、路缘和碰撞共享世界坐标。跨街的空隙在每个路口连续。
@@ -392,7 +399,8 @@ const Street = (() => {
       half:143+25*Math.cos(y*.0055+p)+11*Math.sin(y*.012-p)};
   }
   function buildings(row) {
-    if(cache.has(row)) return cache.get(row);
+    const cached=cache.get(row);
+    if(cached) return cached;
     const lots=[];
     for(let slot=0;slot<2;slot++) for(const side of [-1,1]){
       const ordinal=row*4+slot*2+(side+1)/2, key=ordinal+district*7;
@@ -480,8 +488,10 @@ const Street = (() => {
     const minX=Math.min(a.x,z.x), maxX=Math.max(a.x,z.x);
     if ((minX>-65+r && maxX<65-r) || minX>edge+r || maxX< -edge-r) return null;
     let first=null, nearest=Infinity;
-    const begin=Math.floor((Math.min(a.y,z.y)-r)/period), end=Math.floor((Math.max(a.y,z.y)+r)/period);
+    const minY=Math.min(a.y,z.y), maxY=Math.max(a.y,z.y);
+    const begin=Math.floor((minY-r)/period), end=Math.floor((maxY+r)/period);
     for(let row=begin;row<=end;row++) for(const b of buildings(row)) {
+      if(maxX<=b.x0-r || minX>=b.x1+r || maxY<=b.y0-r || minY>=b.y1+r) continue;
       const t=intercept(a,z,b,r); if(t<nearest){ nearest=t; first=b; }
     }
     return first;
@@ -661,6 +671,7 @@ window.addEventListener('keydown',e=>{
     if(state!=='play' || e.target.closest?.('button'))return;
     e.preventDefault();trySpin();
   }else if(e.code==='KeyE' || e.code==='ShiftLeft' || e.code==='KeyJ')useSpecial();
+  else if(e.code==='KeyF' && !e.repeat)useShove();
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 function inputVec() {
@@ -874,7 +885,19 @@ function saveNow() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(SAVE));
 loadSave();
 
 const starsTotal = () => SAVE.stars.reduce((a, b) => a + b, 0);
-const lvUnlocked = i => i === 0 || SAVE.stars[i - 1] > 0;
+const TRIAL_MODE=true;
+const MAP_ORDER=[0,2,3,1];
+const LEVEL_ORDER=MAP_ORDER.flatMap(m=>Array.from({length:6},(_,i)=>m*6+i));
+const chapterNumber=m=>MAP_ORDER.indexOf(m)+1;
+const nextChapterLevel=i=>LEVEL_ORDER[LEVEL_ORDER.indexOf(i)+1];
+const lvUnlocked=i=>Boolean(LEVELS[i]) && (TRIAL_MODE || i===LEVEL_ORDER[0] || SAVE.stars[LEVEL_ORDER[LEVEL_ORDER.indexOf(i)-1]]>0);
+const ownsSkin=id=>TRIAL_MODE || SAVE.skins.includes(id);
+const ownsSkill=id=>TRIAL_MODE || SAVE.skills.includes(id);
+function spendCarrots(price){
+  if(TRIAL_MODE)return true;
+  if(SAVE.carrots<price)return false;
+  SAVE.carrots-=price;return true;
+}
 const mapUnlocked = m => lvUnlocked(m * 6);
 const lvCleared = i => SAVE.stars[i] > 0;
 const skinOf = id => RSKINS.find(s => s.id === id) || RSKINS[0];
@@ -933,7 +956,7 @@ function addCarrots(n) { SAVE.carrots += n; SAVE.earned += n; }
 let state = 'menu';            // menu | play | lifted | over
 let score = 0, gtime = 0, ptime = 0, combo = 0, comboT = 0, maxCombo = 0;
 let shake = 0, hitstop = 0, grabN = 0, liftT = 0, spawnT = 0, demoT = 0;
-const rabbit = { x: 0, y: 0, vx: 0, vy: 0, face: 0, bob: 0, z: 0, spin: 0, spinCD: 0, earUp: 1, sq: 0, hurt: 0, joy: 0, yaw: Math.PI };
+const rabbit = { x: 0, y: 0, vx: 0, vy: 0, face: 0, bob: 0, z: 0, spin: 0, spinCD: 0, earUp: 1, sq: 0, hurt: 0, joy: 0, yaw: Math.PI, hp:RABBIT_HP, hitGuard:0, size:1, rage:0, laser:0, shoveCD:0 };
 let trail = [];                // 兔子走过的红色路径点
 const EN=10, EL=12.25;
 const BODY_CLEARANCE=53, EAR_CLEARANCE=24;  // Includes the paws/ear width and projecting shop awnings.
@@ -946,7 +969,7 @@ function earBase(side) {
   return {x:rabbit.x+joint.x*c+joint.y*s,y:rabbit.y-joint.x*s+joint.y*c,h:joint.h};
 }
 function earLinkLength() {
-  return EL * (PREV_SKIN ? earScaleFor(skinOf(PREV_SKIN).perk) : PERK.earLen);
+  return EL * rabbit.size * (PREV_SKIN ? earScaleFor(skinOf(PREV_SKIN).perk) : PERK.earLen);
 }
 function resetEars() {
   const linkLength=earLinkLength();
@@ -1137,6 +1160,7 @@ function propContact(body){
     if(dist>=1) continue;
     const outward=dist>.001?{x:dx/dist-dx,y:dy/dist-dy}:{x:rx,y:0};
     Street.move(body,outward.x,outward.y,BODY_CLEARANCE);
+    if(SK.dash>0 && p.cd<=0)damageStreetProp(p,body.vx/(Math.hypot(body.vx,body.vy)||1),body.vy/(Math.hypot(body.vx,body.vy)||1),700);
     const nx=dx/(rx*rx),ny=dy/(ry*ry),length=Math.hypot(nx,ny);
     return length?{nx:nx/length,ny:ny/length}:{nx:1,ny:0};
   }
@@ -1147,10 +1171,12 @@ function updateStreetProps(dt){
     p.cd-=dt;p.shake=Math.max(0,p.shake-dt);
     if(p.flight){
       p.flight+=dt;p.z+=p.vz*dt;p.vz-=790*dt;p.tilt+=dt*p.tumble;
+      const px=p.x,py=p.y;
       const wall=Street.move(p,p.vx*dt,p.vy*dt,p.def.width);
+      impactCages(px,py,p,Math.hypot(p.vx,p.vy));
       if(wall.nx) p.vx*=-.28;
       if(wall.ny) p.vy*=-.28;
-      if(p.z<=0){dust(p.x,p.y,3,4);streetProps.delete(key);}
+      if(p.z<=0){dust(p.x,p.y,3,4);if(p.def.shape!=='umbrella')scatterStreetDebris(p,3);streetProps.delete(key);}
     }else{
       p.clearTime=p.contact?0:p.clearTime+dt;p.contact=false;
     }
@@ -1160,12 +1186,15 @@ function slapStreetProps(){
   for(const p of streetProps.values()){
     if(p.flight || Math.abs(rabbit.x-p.x)>230 || Math.abs(rabbit.y-p.y)>230) continue;
     let best=null, contact=false;
+    const pad=p.def.shape==='umbrella'?27:16, rx=p.rx+pad, ry=p.ry+pad;
+    const reachHeight=Math.max(58,p.def.height+25);
     for(const ear of ears) for(let i=3;i<EN;i++){
       const q=ear.pts[i], dx=q.x-q.px, dy=q.y-q.py;
+      if(q.h>reachHeight)continue;
       // Sweep each sample over the frame so a fast tip cannot skip a narrow prop.
       const t=clamp(((p.x-q.px)*dx+(p.y-q.py)*dy)/(dx*dx+dy*dy||1),0,1);
-      const rad=p.def.shape==='umbrella'?27:16;
-      if(q.h>Math.max(58,p.def.height+25) || Math.hypot((q.px+t*dx-p.x)/(p.rx+rad),(q.py+t*dy-p.y)/(p.ry+rad))>=1) continue;
+      const nx=(q.px+t*dx-p.x)/rx, ny=(q.py+t*dy-p.y)/ry;
+      if(nx*nx+ny*ny>=1)continue;
       contact=true;
       if(q.sp>=150 && (!best || q.sp>best.sp)) best=q;
     }
@@ -1173,23 +1202,35 @@ function slapStreetProps(){
     if(!best || p.cd>0 || Street.firstWall(rabbit,p,0)) continue;
     const dx=best.x-best.px,dy=best.y-best.py,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len;
     if(p.clearTime<.045 && ux*(p.lastX||0)+uy*(p.lastY||0)>-.45) continue;
-    p.lastX=ux;p.lastY=uy;p.cd=.22;p.shake=.29;p.hp--;
-    propDamage.set(p.key,p.hp);
-    sfx.prop(p.def.material,p.hp===0);rabbit.recoil=Math.max(rabbit.recoil,.35);
-    if(p.def.shape==='tree'){
-      for(let leaf=0;leaf<(p.hp?3:10);leaf++)
-        addPart('conf',p.x+rnd(-12,12),p.y+rnd(-9,9),p.def.height*.8,rnd(-64,64),rnd(-50,50),rnd(30,95),rnd(.48,.85),p.def.paint,4);
-    }
-    if(p.hp) continue;
-    if(p.def.shape==='stall'){
-      const seller=newPerson(p.x,p.y,0);
-      seller.ch.shirt=rgb(p.def.paint);seller.ch.style=1;seller.ch.cap=rgb('#ffeabe');
-      seller.hitCD=.55;seller.z=8;seller.vz=130;people.push(seller);
-    }
-    const speed=clamp(best.sp*.45,190,470)*(1.14-.065*p.def.hits);
-    p.flight=.001;p.z=2;p.vx=ux*speed;p.vy=uy*speed;p.vz=280+speed*.23;p.tumble=(ux<0?-1:1)*(9-p.def.hits);
-    dust(p.x,p.y,5,5);stars(p.x,p.y,p.def.height,4);
+    damageStreetProp(p,ux,uy,best.sp);
   }
+}
+function damageStreetProp(p,ux,uy,power){
+  if(p.flight || p.cd>0 || p.hp<=0)return false;
+  const first=p.hp===p.def.hits;
+  p.lastX=ux;p.lastY=uy;p.cd=.22;p.shake=.29;p.hp--;
+  propDamage.set(p.key,p.hp);
+  sfx.prop(p.def.material,p.hp===0);rabbit.recoil=Math.max(rabbit.recoil,.35);
+  if(p.def.shape==='tree'){
+    for(let leaf=0;leaf<(p.hp?3:10);leaf++)
+      addPart('conf',p.x+rnd(-12,12),p.y+rnd(-9,9),p.def.height*.8,rnd(-64,64),rnd(-50,50),rnd(30,95),rnd(.48,.85),p.def.paint,4);
+  }
+  if(p.hp){
+    if(first)addText(p.def.shape==='umbrella'?'打歪了！':'裂开了！',p.x,p.y,p.def.height+9,'#ffecbc',.83);
+    return true;
+  }
+  if(p.def.shape==='stall'){
+    const seller=newPerson(p.x,p.y,0);
+    seller.ch.shirt=rgb(p.def.paint);seller.ch.style=1;seller.ch.cap=rgb('#ffeabe');
+    seller.hitCD=.55;seller.z=8;seller.vz=130;people.push(seller);
+  }
+  const speed=clamp(power*.45,190,470)*(1.14-.065*p.def.hits);
+  p.flight=.001;p.z=2;p.vx=ux*speed;p.vy=uy*speed;p.vz=280+speed*.23;p.tumble=(ux<0?-1:1)*(9-p.def.hits);
+  dust(p.x,p.y,5,5);stars(p.x,p.y,p.def.height,4);
+  if(p.special || p.def.material==='tin')scatterStreetDebris(p,p.def.shape==='shed'?6:3);
+  if(p.def.shape==='shed')addText('小屋拆掉了！',p.x,p.y,66,'#ffcc91',1.08);
+  if(p.reward)dropStreetItem(p.reward,p.x,p.y);
+  return true;
 }
 
 /* ========== 兔子本体 ========== */
@@ -1200,14 +1241,14 @@ function updateRabbit(dt) {
     const dph = demoT % 7;                  // 前 3.6 秒站定亮相（耳朵立起），之后跑动 + 旋风
     if (dph > 3.6) { ix = Math.cos(demoT * 1.35) * 0.7; iy = Math.sin(demoT * 1.9) * 0.6; if (dph - dt <= 3.6) trySpin(); }
   }
-  const slow = Math.max(0.42, 1 - 0.065 * grabN) * (SK.q > 0 ? 0.35 : 1) * (RUN.slowT>0?.53:1);
-  const max = 185 * slow * PERK.speed;
+  const slow = Math.max(0.42, 1 - 0.065 * grabN) * (SK.q > 0 ? 0.35 : 1) * (RUN.slowT>0?.53:1) * (RUN.netSnare>0?.52:1);
+  const max = 185 * slow * PERK.speed * (rabbit.rage>0?1.2:1);
   let tvx = ix * max, tvy = -iy * max * 1.25;   // 屏幕 y 反向 + 俯视角压缩补偿
   let k = Math.min(1, dt * MAPMOD.fric);
   if (SK.dash > 0) { tvx = SK.dx * 470; tvy = SK.dy * 470; k = Math.min(1, dt * 30); }       // 冲刺：强制高速
   if (state === 'menu' && menuMode === 'still') { tvx = tvy = 0; rabbit.x *= 0.9; rabbit.y *= 0.9; }
   rabbit.vx += (tvx - rabbit.vx) * k; rabbit.vy += (tvy - rabbit.vy) * k;
-  const contact=Street.move(rabbit,rabbit.vx*dt,rabbit.vy*dt,BODY_CLEARANCE);
+  const contact=Street.move(rabbit,rabbit.vx*dt,rabbit.vy*dt,BODY_CLEARANCE+(rabbit.size-1)*22);
   const obstacle=state==='play'?propContact(rabbit):null;
   const nx=contact.nx || obstacle?.nx || 0, ny=contact.ny || obstacle?.ny || 0;
   const normal=Math.hypot(nx,ny), ux=nx/(normal||1),uy=ny/(normal||1);
@@ -1320,7 +1361,9 @@ const TYPES = [
   { sp: [70, 90], sc: 1.0, hp: 1, val: 5 },    // 金色路人：一个顶五个
   { sp: [26, 30], sc: 2.1, hp: 16, val: 10 },  // Boss
   { sp: [73,88], sc: 1.04, hp: 1, val: 2 },    // 滑板青年
-  { sp: [39,49], sc: 1.25, hp: 3, val: 3 }     // 持盾保安
+  { sp: [39,49], sc: 1.25, hp: 3, val: 3 },    // 持盾保安
+  { sp: [59,70], sc: 1.10, hp: 2, val: 3 },    // 网捕手
+  { sp: [50,63], sc: 1.04, hp: 2, val: 3 }     // 弹丸手
 ];
 
 function newPerson(x, y, type) {
@@ -1353,6 +1396,7 @@ function spawnPerson(near, far) {
     if(Math.random()<(RUN.evId==='charge'?.39:.13)) type=5;
     else if(Math.random()<(RUN.evId==='armor'?.43:.12)) type=6;
   }
+  type=localRangedType(near,type);
   const person=newPerson(x,y,type);
   if(RUN.mode==='endless' && RUN.t>=60 && type===1 && Math.random()<.38){
     person.hp=person.hp0=Math.ceil(person.hp*1.6); person.sc*=1.13;
@@ -1382,9 +1426,9 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
       Street.move(p,dx*6,dy*6,16); addText('格挡',p.x,p.y,52,'#bfdaee',.7); sfx.shield(); return;
     }
   }
-  if(p.type===5) {p.attack=null; p.skillT=3.4;}
+  if(p.type===5 || rangedTypes.has(p.type)) {p.attack=null; p.skillT=3.4;}
   rabbit.recoil=Math.max(rabbit.recoil,bowl?.25:power>690?.95:.48);
-  p.hp--;
+  p.hp=Math.max(0,p.hp-(p.type!==4 && rabbit.rage>0?2:1));
   if (p.st === 3) p.st = 0;
   if (p.hp > 0) {                                // 大叔 / Boss：踉跄一下
     const boss = p.type === 4;
@@ -1393,7 +1437,7 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
     if (boss) onBossHit(p);
     return;
   }
-  power *= PERK.power;
+  power *= PERK.power * (rabbit.rage>0?1.32:1);
   const kn = clamp(power * 0.55, 260, 820);
   p.st = 1; p.vx = dx * kn + rnd(-40, 40); p.vy = dy * kn + rnd(-40, 40);
   p.yaw = Math.atan2(p.vx, p.vy); p.vz = rnd(220, 380) + power * 0.22; p.rv = (Math.random() < 0.5 ? -1 : 1) * rnd(9, 18); p.bounce = 0; p.z = Math.max(p.z, 6);
@@ -1408,6 +1452,7 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
   if(heavy) rabbit.glint=.28;
   addText(bowl?'连环撞！':heavy?'轰飞！':pick(HIT_WORDS),p.x,p.y,63*p.sc,bowl?'#ffdf88':heavy?'#ffac68':'#fff',bowl?1.13:heavy?1.36:.68);
   if (COMBO_WORDS[combo]) { showToast(COMBO_WORDS[combo]); sfx.combo(combo); }
+  if(combo===20 && bowl)highlightMoment('chain');
 }
 
 function earHits() {
@@ -1451,12 +1496,14 @@ function enterLift() {
 /* ========== 总更新 ========== */
 function update(dt) {
   const realDt = dt;
+  advanceMoment(realDt);
   if(RUN.spotlight>0){ RUN.spotlight=Math.max(0,RUN.spotlight-dt); dt*=.52; }
+  if(moment.strength>0)dt=Math.min(dt,realDt*(1-.5*moment.strength));
   if (hitstop > 0) { hitstop -= realDt; dt *= 0.12; }
   const playing = state === 'play', menu = state === 'menu';
   gtime += dt; if (playing) ptime += dt;
   if(playing || menu)syncStreetProps();
-  if(playing)updateStreetProps(dt);
+  if(playing){syncEncounters(propRow);tickRabbitVitals(dt);updateStreetProps(dt);}
   updateRabbit(dt);
   if (state === 'lifted' || (state === 'over' && RUN.lifted)) {
     liftT += dt;
@@ -1485,22 +1532,23 @@ function update(dt) {
   for (let i = people.length - 1; i >= 0; i--) {
     const p = people[i];
     p.hitCD -= dt; p.flash -= dt;
+    if(p.tangled>0)p.tangled-=dt;
     if (p.st === 0) {
       const dx = rabbit.x - p.x, dy = rabbit.y - p.y, d = Math.hypot(dx, dy) || 1;
       p.ph += dt * p.sp * 0.13;
-      if(playing && updateThreat(p,dt,d)) continue;
+      if(playing && !(p.tangled>0) && updateThreat(p,dt,d)) continue;
       p.pathT-=dt;
       if(p.pathT<=0 || !p.target || Math.hypot(p.target.x-p.x,p.target.y-p.y)<9){
         p.target=Street.next(p,rabbit,Math.ceil(13*p.sc)); p.pathT=.24+(p.sc%1)*.13;
       }
       const tx=p.target.x-p.x, ty=p.target.y-p.y, td=Math.hypot(tx,ty)||1, ux=tx/td, uy=ty/td;
-      const wob=Math.sin(p.ph*.5)*7, velocity=p.sp*pursuitSpeed;
+      const wob=Math.sin(p.ph*.5)*7, velocity=p.sp*pursuitSpeed*(p.tangled>0?.22:1);
       let vx=ux*velocity-uy*wob, vy=uy*velocity+ux*wob;
       const drift=Math.atan2(ux,uy)-p.facing;
       p.facing+=Math.atan2(Math.sin(drift),Math.cos(drift))*Math.min(1,dt*(p.type===6?2.1:9));
       if (menu && d < 70) { vx = vy = 0; }
       Street.move(p,vx*dt,vy*dt,13*p.sc);
-      if(d<(p.type===4?58:34) && playing && vulnerable() && !Street.firstWall(p,rabbit,0)){p.st=3;p.ga=Math.atan2(p.y-rabbit.y,p.x-rabbit.x);p.gr=rnd(30,40);sfx.grab();}
+      if(d<(p.type===4?58:34) && playing && !(p.tangled>0) && vulnerable() && !Street.firstWall(p,rabbit,0)){p.st=3;p.ga=Math.atan2(p.y-rabbit.y,p.x-rabbit.x);p.gr=rnd(30,40);sfx.grab();}
       if (d > 1700) { if(p.type===4){Object.assign(p,Street.free(rabbit.x,rabbit.y+590,29));p.target=null;} else people.splice(i,1); continue; }
     } else if (p.st === 3) {
       if(p.type===4 && playing && updateThreat(p,dt,36)){p.st=0;continue;}
@@ -1538,15 +1586,17 @@ function update(dt) {
     const a = people[i]; if (a.st !== 0) continue;
     for (let j = i + 1; j < people.length; j++) {
       const b = people[j]; if (b.st !== 0) continue;
-      const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+      const dx = b.x - a.x;
+      if(Math.abs(dx)>=20)continue;
+      const dy = b.y - a.y, d2 = dx * dx + dy * dy;
       if (d2 < 400 && d2 > 0.01) { const d=Math.sqrt(d2),f=(20-d)*.5; Street.move(a,-dx/d*f,-dy/d*f,13*a.sc); Street.move(b,dx/d*f,dy/d*f,13*b.sc); }
     }
   }
   if (people.length > 160) { let k = 0; for (let i = 0; i < people.length && people.length > 150; i++) if (people[i].st === 2) { people.splice(i, 1); i--; k++; } }
 
   if (playing || menu) { earHits(); bowling(); }
-  if(playing && rabbit.earUp<=.5) slapStreetProps();
-  if (playing) gameTick(dt);
+  if(state==='play' && rabbit.earUp<=.5){slapStreetProps();slapEncounters();strikeVehiclesWithEars();}
+  if (state==='play') gameTick(dt,realDt);
   if (state === 'win' || state === 'fail') { RUN.endT += dt; tickSpecial(dt); updatePickups(dt); }
 
   // 连击计时 / 震屏 / 粒子 / 飘字
@@ -1560,7 +1610,7 @@ function update(dt) {
   }
   for (let i = texts.length - 1; i >= 0; i--) { const t = texts[i]; t.t += dt; t.z += 70 * dt; if (t.t > t.life) texts.splice(i, 1); }
 
-  if (playing && grabN >= mobMax() && !tryRescue()) endGame();
+  if (state==='play' && grabN >= mobMax() && !tryRescue()) endGame();
 }
 /* ========== 玩法层：一局游戏的目标 / 计时 / Boss / 胡萝卜 / 特技 / 局内升级 / 结算 ========== */
 const RUN = { mode: 'menu', lv: null, map: 0, t: 0, ko: 0, gold: 0, heavy: 0, kid: 0, coins: 0, maxGrab: 0, xp: 0, lvl: 0, pendLv: 0, boss: null, bossMax: 0, bossSpawned: false,
@@ -1608,7 +1658,7 @@ function waveFromFrac() { const f = objFrac(), t = waveThr(RUN.lv); return f >= 
 const timeLeft = () => RUN.lv ? Math.max(0, RUN.lv.t - RUN.t) : 0;
 
 /* ---------- 胡萝卜 ---------- */
-const CARROT_BASE = [1, 3, 2, 8, 40, 3, 4];
+const CARROT_BASE = [1, 3, 2, 8, 40, 3, 4, 4, 4];
 function spawnCarrots(p, crit) {
   const tot = Math.max(1, Math.round(CARROT_BASE[p.type] * PERK.coin * (crit ? 2 : 1)));
   const n = Math.min(p.type === 4 ? 8 : 5, tot); let left = tot;
@@ -1616,7 +1666,7 @@ function spawnCarrots(p, crit) {
     const v = i === n - 1 ? left : Math.round(tot / n); left -= v;
     if (pickups.length > 90) pickups.shift();
     const a = rnd(0, TAU), s = rnd(40, 120);
-    pickups.push({ x: p.x, y: p.y, z: 20, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rnd(160, 300), val: Math.max(1, v), t: 0, ph: rnd(0, 6) });
+    pickups.push({ x: p.x, y: p.y, z: 20, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rnd(160, 300), val: Math.max(1, v), t: 0, ph: rnd(0, 6), kind:p.type===3 || p.type===4?'coin':'carrot' });
   }
 }
 function updatePickups(dt) {
@@ -1628,10 +1678,9 @@ function updatePickups(dt) {
     if(Math.abs(c.x)>Street.edge-7 || Street.block(c.x,c.y,7)) Object.assign(c,Street.free(c.x,c.y,7));
     if (!play) { if (c.t > 14) pickups.splice(i, 1); continue; }
     const dx = rabbit.x - c.x, dy = rabbit.y - c.y, d = Math.hypot(dx, dy);
-    if (c.t > 0.35 && d < mr) { const f = (1 - d / mr) * 260 + 150; c.x += dx / d * f * dt; c.y += dy / d * f * dt; if (c.z > 0) c.z = Math.max(0, c.z - 160 * dt); }
-    if (c.t > 0.3 && d < 26) {
-      RUN.coins += c.val; sfx.coin(); pickups.splice(i, 1);
-      addText('+' + c.val, rabbit.x, rabbit.y, 74, '#ffb347', 0.8); scoreDirty = true; continue;
+    if (c.t > 0.35 && d > .001 && d < mr) { const f = (1 - d / mr) * 260 + 150; c.x += dx / d * f * dt; c.y += dy / d * f * dt; if (c.z > 0) c.z = Math.max(0, c.z - 160 * dt); }
+    if(c.t>.3 && d<31*rabbit.size){
+      pickups.splice(i,1);collectStreetItem(c);continue;
     }
     if (c.t > 16) pickups.splice(i, 1);
   }
@@ -1650,6 +1699,7 @@ function onKO(p) {
       RUN.bossMax=RUN.boss?.hp0||0;
     }
     RUN.bossDead = !RUN.boss || RUN.mode!=='endless'; showToast('Boss 被拍飞啦！'); shake = 0.9; hitstop = 0.12; confetti(30);
+    highlightMoment('boss');
   }
   else if (state === 'play') { RUN.xp += Math.max(1, p.val); checkLevelUp(); feverAdd(p); }
   scoreDirty = true;
@@ -1659,7 +1709,7 @@ function onKO(p) {
 function grantBounty(){
   for(let i=0;i<12;i++){
     const a=i*TAU/12, place=Street.free(rabbit.x+Math.cos(a)*77,rabbit.y+Math.sin(a)*77,6);
-    pickups.push({...place,z:105+i%3*22,vx:0,vy:0,vz:45,val:3,t:0,ph:a,golden:true});
+    pickups.push({...place,z:105+i%3*22,vx:0,vy:0,vz:45,val:3,t:0,ph:a,golden:true,kind:'coin'});
   }
   RUN.spotlight=.62; RUN.grace=Math.max(RUN.grace,1.5); RUN.lull=Math.max(RUN.lull,1.7);
   addText('金色补给',rabbit.x,rabbit.y,108,'#ffe488',1.15); sfx.supply();
@@ -1733,7 +1783,10 @@ function useSpecial() {
     }
     SK.dash = 0.5; SK.dx = dx / d; SK.dy = dy / d; addText('冲刺！', rabbit.x, rabbit.y, 70, '#9ff7ff', 1.2); sfx.dash();
   } else if (id === 'quake') {
-    SK.q = 0.62; addText('兔子跳！', rabbit.x, rabbit.y, 90, '#ffb347', 1.2); sfx.boing();
+    SK.q=JUMP_DURATION;
+    rabbit.springV-=2.4;
+    dust(rabbit.x,rabbit.y,4,6);
+    addText('兔子跳！',rabbit.x,rabbit.y,104,'#ffcb87',1.2);sfx.boing();
   } else if (id === 'bomb') {
     let bx = rabbit.x + Math.sin(rabbit.yaw) * 200, by = rabbit.y + Math.cos(rabbit.yaw) * 200, best = -1;
     for (const a of people) {
@@ -1758,6 +1811,12 @@ function blast(x, y, r, power, bossHits) {
     if (p.type === 4) { for (let k = 0; k < bossHits; k++) { p.hitCD = 0; if (p.hp > 0) knockOut(p, ux, uy, power * 0.3, false); } continue; }
     p.hitCD=0; p.hp=1; knockOut(p,ux,uy,power*(1-d/(rr*1.6)),false,true); n++;
   }
+  strikeEnvironment(x,y,r,power);
+  const origin={x,y};
+  for(const v of vehicles)if(v.st===0 && v.cd<=0 && !Street.firstWall(origin,v,0)){
+    const dx=v.x-x,dy=v.y-y,d=Math.hypot(dx,dy);
+    if(d<r+v.width)hitVehicle(v,d?dx/d:0,d?dy/d:1,2);
+  }
   return n;
 }
 function tickSpecial(dt) {
@@ -1773,9 +1832,9 @@ function tickSpecial(dt) {
     if (Math.random() < 0.7) dust(rabbit.x - SK.dx * 12, rabbit.y - SK.dy * 12, 8, 1);
   }
   if (SK.q > 0) {
-    SK.q -= dt; const f = 1 - SK.q / 0.62; SK.h = Math.sin(clamp(f, 0, 1) * Math.PI) * 52;
+    SK.q -= dt; const f=clamp(1-SK.q/JUMP_DURATION,0,1); SK.h=JUMP_HEIGHT*4*f*(1-f);
     if (SK.q <= 0) {
-      rabbit.springV+=Math.abs(52*Math.PI/.62*Math.cos(clamp(f,0,1)*Math.PI))/64;
+      rabbit.springV+=Math.min(6.5,JUMP_HEIGHT*4/JUMP_DURATION/64);
       SK.h = 0; blast(rabbit.x, rabbit.y, 175 * PERK.hitR, 900, 4);
       shake = 0.75; hitstop = Math.max(hitstop, 0.08); sfx.boom();
       for (let i = 0; i < 3; i++) addPart('ring', rabbit.x, rabbit.y, 6, 0, 0, 0, 0.45 + i * 0.1, '#ffd23f', 70 + i * 40);
@@ -1808,9 +1867,9 @@ function spawnBoss() {
   const p=newPerson(rabbit.x+rnd(-95,95),rabbit.y+355,4);
   p.hp=p.hp0=RUN.lv?RUN.lv.boss:12+Math.round(4*runPressure().health)+RUN.bossCount*4;
   if(!RUN.lv) p.sp=Math.max(72,p.sp*2);
-  p.val=10; RUN.boss=p; RUN.bossMax=p.hp; RUN.bossSpawned=true; RUN.bossDead=false; RUN.bossCount++;
+  p.val=10; RUN.boss=p; RUN.bossMax=p.hp; RUN.bossSpawned=true; RUN.bossDead=false; p.bossNumber=++RUN.bossCount;
   people.push(p); addText('Boss 登场！', p.x, p.y, 150, '#ff6a5d', 1.4); sfx.boom(); shake = 0.6;
-  if(!RUN.lv) waveBanner(MAPS[RUN.map].boss,'Boss 登场');
+  waveBanner('Boss 登场！',MAPS[RUN.map].boss);
 }
 
 function vulnerable(){return state==='play' && SK.shield<=0 && SK.dash<=0 && SK.q<=0 && RUN.grace<=0;}
@@ -1821,32 +1880,38 @@ function shoveFrom(x,y,distance){
   interruptCombo();
 }
 function updateThreat(p,dt,distance){
-  if(p.type!==5 && p.type!==4) return false;
+  const ranged=rangedTypes.has(p.type);
+  if(p.type!==5 && p.type!==4 && !ranged)return false;
   const boss=p.type===4;
   p.skillT-=dt;
-  if(!p.attack && p.skillT<=0 && distance<(boss?300:270) && !Street.firstWall(p,rabbit,4)){
-    const kind=boss?['pan','sound','rush','snow'][RUN.map]:'rush';
+  if(!p.attack && p.skillT<=0 && distance<(ranged?318:boss?300:270) && !Street.firstWall(p,rabbit,4)){
+    const kind=ranged?(p.type===7?'net':'foam'):boss?['pan','sound','rush','snow'][RUN.map]:'rush';
     const dx=(rabbit.x-p.x)/(distance||1),dy=(rabbit.y-p.y)/(distance||1);
     const dir=Math.atan2(dx,dy); p.facing=dir;
-    p.attack={kind,t:0,wind:kind==='rush'?1:.95,x:p.x,y:p.y,tx:rabbit.x,ty:rabbit.y,ux:Math.sin(dir),uy:Math.cos(dir),hit:false};
+    p.attack={kind,t:0,wind:kind==='rush'?1:kind==='net'?.95:kind==='foam'?.8:.95,x:p.x,y:p.y,tx:rabbit.x,ty:rabbit.y,ux:Math.sin(dir),uy:Math.cos(dir),hit:false};
     sfx.warning(boss);
     p.st=0;
   }
-  const a=p.attack; if(!a) return false;
+  const a=p.attack; if(!a)return ranged && distance<149 && !Street.firstWall(p,rabbit,4);
   const last=a.t; a.t+=dt;
   if(a.t<=a.wind) return true;
   const active=a.t-a.wind;
+  if(ranged){
+    throwStreetShot(p,a);
+    p.attack=null;p.skillT=p.type===7?6.4:5.8;p.pathT=0;return true;
+  }
   if(a.kind==='rush'){
     const speed=boss?445:465, wall=Street.move(p,a.ux*speed*dt,a.uy*speed*dt,13*p.sc);
     if(!a.hit && Math.hypot(rabbit.x-p.x,rabbit.y-p.y)<(boss?53:37) && vulnerable()){
-      a.hit=true; interruptCombo();
+      a.hit=true; takeRabbitHit(boss?17:9);
+      if(state!=='play')return true;
       if(!boss){p.st=3;p.ga=Math.atan2(p.y-rabbit.y,p.x-rabbit.x);p.gr=31; p.attack=null; p.skillT=6; return true;}
       shoveFrom(p.x,p.y,66);
     }
     if(!wall.nx && !wall.ny && active<.64) return true;
   } else if(a.kind==='pan'){
     if(last<=a.wind){addPart('ring',p.x,p.y,3,0,0,0,.42,'#ff9c80',147);
-      if(distance<145 && vulnerable() && !Street.firstWall(p,rabbit,0)) shoveFrom(p.x,p.y,84);}
+      if(distance<145 && !Street.firstWall(p,rabbit,0) && takeRabbitHit(17) && state==='play')shoveFrom(p.x,p.y,84);}
   } else if(a.kind==='sound'){
     dangerZones.push({kind:'sound',x:a.tx,y:a.ty,r:100,t:2.8});
   } else if(a.kind==='snow'){
@@ -1858,11 +1923,14 @@ function tickStreetEvents(dt){
   RUN.slowT=Math.max(0,RUN.slowT-dt);
   for(let i=dangerZones.length-1;i>=0;i--){
     const z=dangerZones[i]; z.t-=dt;
-    if(z.kind==='sound' && Math.hypot(rabbit.x-z.x,rabbit.y-z.y)<z.r && vulnerable()) RUN.slowT=.32;
+    if(z.kind==='sound' && Math.hypot(rabbit.x-z.x,rabbit.y-z.y)<z.r && vulnerable()){
+      RUN.slowT=.32;
+      if(!z.hit){z.hit=true;takeRabbitHit(11);}
+    }
     if(z.t<=0){
       if(z.kind==='snow'){
         addPart('ring',z.tx,z.ty,4,0,0,0,.4,'#c7f3ff',z.r);
-        if(Math.hypot(rabbit.x-z.tx,rabbit.y-z.ty)<z.r && vulnerable()){RUN.slowT=1.25;interruptCombo();}
+        if(Math.hypot(rabbit.x-z.tx,rabbit.y-z.ty)<z.r && vulnerable()){RUN.slowT=1.25;takeRabbitHit(15);}
       }
       dangerZones.splice(i,1);
     }
@@ -1939,9 +2007,15 @@ function tickWave(dt) {
 }
 
 /* ---------- 每帧：计时 / 胜负 ---------- */
-function gameTick(dt) {
+function gameTick(dt,realDt=dt) {
   RUN.t += dt;
   tickStreetEvents(dt);
+  if(state!=='play')return;
+  tickEncounters(dt);
+  if(state!=='play')return;
+  tickVehicles(dt);
+  if(state!=='play')return;
+  updateEyeLaser(dt,realDt);
   RUN.maxGrab = Math.max(RUN.maxGrab, grabN);
   if(RUN.mode==='endless' && RUN.lvl<2 && RUN.t>=(RUN.lvl===0?18:44) && !RUN.pendLv){
     RUN.xp=Math.max(RUN.xp,xpNeed()); checkLevelUp();
@@ -1960,6 +2034,7 @@ function enterCheer() {
 }
 function finishCommon() {
   releaseControls();
+  rabbit.rage=0;rabbit.laser=0;beam.on=false;
   FEV.t = 0; FEV.g = 0; calcPerk();
   RUN.done = true; RUN.endT = 0; comboT = 0; combo = 0; SAVE.stats.maxCombo = Math.max(SAVE.stats.maxCombo, maxCombo);
   addCarrots(RUN.coins);
@@ -1982,6 +2057,7 @@ function winRun() {
 }
 function failRun(reason) {
   state = 'fail'; finishCommon(); RUN.win = false; RUN.reason = reason;
+  if(!RUN.lv)SAVE.endless[RUN.map]=Math.max(SAVE.endless[RUN.map],score);
   for (const p of people) if (p.st === 0 || p.st === 3) { p.st = 5; p.vx = p.vy = 0; }
   showToast(reason); sfx.over(); checkAchs(); saveNow();
 }
@@ -2719,10 +2795,11 @@ function updateCamera() {
   camK += ((camMode === 'prev' ? 1 : 0) - camK) * 0.1; if (Math.abs(camK - (camMode === 'prev' ? 1 : 0)) < 0.002) camK = camMode === 'prev' ? 1 : 0;
   const L=(a,b)=>a+(b-a)*camK,home=camMode==='home',asp=w/h;
   const compactPreview=clamp((710-h)/140,0,1);
-  const pitch=home?24*Math.PI/180:L(CAM.pitch,15*Math.PI/180);
-  let dist=home?Math.max(267,254/asp):L(CAM.dist*combatZoom,280+165*compactPreview);
-  const ahead=home?4:L(CAM.ahead,0),fx=home?1:L(.986,1);
-  let ty0=home?58:L(12,10);
+  const close=state==='play'?moment.strength:0;
+  const pitch=home?24*Math.PI/180:L(CAM.pitch-.19*close,15*Math.PI/180);
+  let dist=home?Math.max(267,254/asp):L(CAM.dist*combatZoom*(1-.18*close),280+165*compactPreview);
+  const ahead=home?4:L(CAM.ahead*(1-.56*close),0),fx=home?1:L(.986,1);
+  let ty0=home?58:L(12+54*close,10);
   const fovy=home?.82:clamp(2*Math.atan(Math.tan(CAM.hfov/2)/asp),.7,1.35);
   mperspective(PRJ, fovy, asp, 20, 9000);
   if(PREV_SKIN && stageHeight>0){
@@ -2730,7 +2807,7 @@ function updateCamera() {
     dist=framing.dist;ty0=framing.focus;
     PRJ[9]=2*(stageTop+stageHeight*.5)/h-1;
   }else if(!home) PRJ[9]-=.20*compactPreview*camK;
-  const sh = shake > 0.001 ? shake * 9 : 0;
+  const sh = shake > 0.001 ? shake * 9*(1-.84*close) : 0;
   const tx = camX * fx + rnd(-1, 1) * sh, tz = -(camY + ahead) + rnd(-1, 1) * sh, ty = ty0;
   EYE[0] = tx; EYE[1] = ty + dist * Math.sin(pitch); EYE[2] = tz + dist * Math.cos(pitch);
   mlookAt(VIEW, EYE[0], EYE[1], EYE[2], tx, ty, tz);
@@ -3120,7 +3197,7 @@ function addDecor() {
   }
 }
 let _decW = null;
-const propMatrix=new Float32Array(16), propLocal=new Float32Array(16);
+const propMatrix=new Float32Array(16);
 function drawStreetProps(){
   const cream=rgb('#fff0ce'), dark=rgb('#37454c'), wood=rgb('#92674e'), glass=rgb('#9ac7c7');
   const edging=rgb(['#c3bb9f','#67647f','#d1b58b','#cfdae3'][TM]),soil=rgb(['#6a7452','#58526b','#b29966','#91a5a9'][TM]);
@@ -3134,17 +3211,18 @@ function drawStreetProps(){
     if(Math.abs(p.x-camX)>500 || p.y<camY-430 || p.y>camY+1080) continue;
     const def=p.def, paint=rgb(def.paint), w=def.width, d=def.depth;
     const wobble=p.shake*.70*Math.sin(p.shake*49);
-    setW(propMatrix,p.x,p.z,-p.y,p.angle,p.tilt+wobble,def.height*.43,1,1,1);
+    const leaning=(p.angle>0?-1:1)*Math.min(.29,(def.hits-p.hp)*.126);
+    setW(propMatrix,p.x,p.z,-p.y,p.angle,p.tilt+wobble+leaning,def.height*.43,1,1,1);
     const halfHeight=(def.height+38)*.5;
     if(!visiblePose(propMatrix,halfHeight-7,54,halfHeight,54))continue;
     const ball=(x,y,z,a,b,c,color)=>pushSphere(BB.sph,propMatrix,x,y,z,a,b,c,color,.2);
     const rod=(ax,ay,az,bx,by,bz,r,color)=>pushCapsule(BB.cap,propMatrix,ax,ay,az,bx,by,bz,r,color,.12);
     function box(x,y,z,sw,sh,sd,color){
-      pushBox(BB.box,x,y,z,sw,sh,sd,color,false);
-      const at=(BB.box.n-1)*STRIDE, local=BB.box.data.subarray(at,at+16);
-      mmul(propLocal,propMatrix,local);local.set(propLocal);
+      pushSphere(BB.box,propMatrix,x,y,z,sw,sh,sd,color,0,0,0);
     }
-    if(def.shape==='tree'){
+    if(p.special){
+      drawSpecialProp(p,propMatrix,paint);
+    }else if(def.shape==='tree'){
       const h=def.height,top=mixC(paint,cream,.32),shade=mixC(paint,dark,.25);
       rod(0,0,0,3,h*.62,1,4.5,wood);
       if(p.kind==='palm'){
@@ -3233,6 +3311,7 @@ function drawStreetProps(){
       for(let i=-1;i<=1;i++) box(i*8,14,0,7,3.5,49,i?paint:wood);
       rod(-12,15,-21,12,15,-21,2,cream);
     }
+    drawPropScar(p,propMatrix);
     if(!p.flight && p.hp<def.hits && Math.abs(rabbit.x-p.x)<170 && Math.abs(rabbit.y-p.y)<170){
       for(let i=0;i<def.hits;i++) ball((i-(def.hits-1)/2)*5,def.height+13,0,2,2,2,i<p.hp?cream:dark);
     }
@@ -3358,6 +3437,9 @@ function charFor(type) {
   if (type === 2) { c.style = 4; c.pants = rgb('#4a6fa5'); }
   if(type===5){c.style=4;c.cap=rgb('#e48252');c.shirt=rgb('#66a7a1');c.pants=rgb('#354556');}
   if(type===6){c.style=0;c.shirt=rgb('#465965');c.pants=rgb('#303e46');c.hair=rgb('#728692');}
+  if(rangedTypes.has(type)){
+    c.style=4;c.cap=rgb(type===7?'#a476c2':'#e8a959');c.shirt=rgb(type===7?'#685379':'#4b7b81');c.pants=rgb('#354552');
+  }
   if (type === 4) {                                         // Boss：每张地图一个
     const bm = RUN.map, B = [['#f4f4f4', '#3a3f4d', '#f2c9a0', '#3a2616'], ['#6a2fd0', '#1d1d2a', '#d9a27a', '#ff3de0'], ['#ff7a3a', '#2f6fd0', '#d08f60', '#c9a13a'], ['#eef6ff', '#dfe9f5', '#bfe0f5', '#ffffff']][bm];
     c.shirt = rgb(B[0]); c.pants = rgb(B[1]); c.skin = rgb(B[2]); c.hair = rgb(B[3]); c.shoe = C_DARK; c.style = 0; c.bm = bm;
@@ -3462,6 +3544,7 @@ function pushPerson(p) {
     pushSphere(S,_PW,0,1.6,1,5.8,1.35,14,rgb('#e18155'),.2);
     for(const s of [-1,1]) for(const t of [-1,1]) pushSphere(S,_PW,s*4,.6,t*9,1.45,1.8,2,C_DARK,.1);
   }
+  if(rangedTypes.has(p.type))pushRangedGear(p,_PW);
   if (boss) {
     if (p.hp * 2 <= p.hp0) for (let k = -1; k <= 1; k += 2) pushCapsule(C, _PW, k * 4.4, hy + 3.6, ez, k * 1.2, hy + 2.2, ez + .1, 0.8, rgb('#3a1010'), 0);      // 狂暴：怒眉
     bossGear(ch.bm, pal, hy, hz0, hr, R, ez);
@@ -3507,12 +3590,9 @@ function pushPickups() {
   for (const c of pickups) {
     if (Math.abs(c.x - camX) > 330 || c.y < camY - 330 || c.y > camY + 900) continue;
     if (c.t > 13 && Math.sin(c.t * 22) > 0) continue;                                        // 快消失时闪烁
-    const s = 1.35 + Math.min(1.4, (c.val - 1) * 0.1), bob = c.z > 0 ? 0 : 3 + Math.sin(gtime * 5 + c.ph) * 2.5;
-    pushCarrot(c.x, c.y, c.z + bob, gtime * 2.2 + c.ph, s, 0.25 * Math.sin(gtime * 3 + c.ph));
-    if(c.golden){
-      pushSphere(BB.sph,_PW,0,8,0,4.4,8.8,4.4,C_GOLD,.35,.8);
-      pushSphere(BB.sph,_PW,5,12+Math.sin(gtime*5+c.ph)*3,0,1.5,2.6,1.5,C_WHITE,0,1);
-    }
+    if(!visibleWithShadow(c.x,c.z+17,-c.y,28,27,28))continue;
+    const bob=c.z>0?0:5+Math.sin(gtime*5+c.ph)*3.2;
+    pushCollectible(c,bob);
   }
 }
 function pushBombs() {
@@ -3571,7 +3651,7 @@ function pushRabbit() {
 
   /* ---- 情绪 ---- */
   let mood = 'calm';
-  if (lifted) mood = 'wail'; else if (spinning) mood = 'fierce';
+  if (lifted) mood = 'wail'; else if (spinning || r.rage>0 || r.laser>0) mood = 'fierce';
   else if (state === 'play' && grabN >= 5) mood = 'panic'; else if (state === 'play' && grabN >= 2) mood = 'worry'; else if (r.joy > 0) mood = 'grin';
   const posing=state==='menu' && menuMode==='still';
   if (winning || posing) mood = 'grin'; else if (failing) mood = 'worry';
@@ -3636,14 +3716,15 @@ function pushRabbit() {
 
   const joyP = r.joy > 0 ? r.joy / 0.55 : 0, breathe = 1 + Math.sin(gtime * 3) * 0.02 * (1 - mv);
   const jx = mood === 'panic' ? Math.sin(gtime * 45) * 1.3 : 0;
-  hopY += SK.h; if (SK.q > 0) { sqy -= 0.1 * Math.sin((1 - SK.q / 0.62) * Math.PI); sqx += 0.05; }
+  hopY += SK.h; if (SK.q > 0) { sqy -= 0.1 * Math.sin((1 - SK.q / JUMP_DURATION) * Math.PI); sqx += 0.05; }
   if (SK.dash > 0) bodyPhi += 0.5;
   sqy-=r.spring;sqx+=r.spring*.54;hopY+=Math.max(0,-r.spring)*17;
   _bobY = hopY;
   const sway=spinning?0:shuffle*3.3;
   const bump=r.bumpPose*r.spring, facingWall=r.bumpX*Math.sin(r.yaw)+r.bumpY*Math.cos(r.yaw);
   const along=facingWall*facingWall, baseWidth=sqx*(1+.06*joyP);
-  setW(_RW0,r.x+jx+sway*Math.cos(r.yaw),_rz+hopY,-r.y+sway*Math.sin(r.yaw),Math.PI-r.yaw+RA.spin,bodyPhi,14,(baseWidth-bump*(1-along))*1.29,(sqy*breathe+bump*.66)*1.29,(baseWidth-bump*along)*1.29);
+  const formScale=1.29*r.size;
+  setW(_RW0,r.x+jx+sway*Math.cos(r.yaw),_rz+hopY,-r.y+sway*Math.sin(r.yaw),Math.PI-r.yaw+RA.spin,bodyPhi,14*r.size,(baseWidth-bump*(1-along))*formScale,(sqy*breathe+bump*.66)*formScale,(baseWidth-bump*along)*formScale);
   if (Math.abs(RA.roll) > 1e-3) mmul(_RW, _RW0, xf(_XT, 20, 0, 0, 0, RA.roll, 0, 0, 0)); else _RW.set(_RW0);
   /* 头：绕脖子转动（看人 / 落地点头 / 歪头 / 发抖） */
   const nod = cr * hopOn * 0.22 - (inAir ? (tAir - 0.5) * 0.3 * hopOn : 0);
@@ -3708,8 +3789,8 @@ function pushRabbit() {
   const wink=spinning && Math.sin(r.twirl*.68)>.56;
   facePose[0]=blink*eyes*(wink && r.spinDir<0?.16:1);
   facePose[1]=blink*eyes*(wink && r.spinDir>0?.16:1);
-  facePose[2]=mood==='panic'?.95:mood==='wail'?.79:spinning?.42:mood==='grin' && !posing?.28:0;
-  facePose[3]=spinning?.26:mood==='worry'?-.27:0;
+  facePose[2]=mood==='panic'?.95:mood==='wail'?.79:r.rage>0?.55:spinning?.42:mood==='grin' && !posing?.28:0;
+  facePose[3]=r.rage>0?.40:spinning?.26:mood==='worry'?-.27:0;
   if(currentCoat.pattern==='flower'){
     for(let i=0;i<5;i++){
       const angle=i*TAU/5+.23;
@@ -3816,10 +3897,10 @@ function fillBlade(m,low,tall){
   const [px,py,pz]=_ep,[tx,ty,tz]=_eT,[dx,dy,dz]=_eD,[wx,wy,wz]=_eW;
   let o=0,i=0;
   for(let k=0;k<ENR;k++){
-    const r=Math.min(k,EMAIN-1),cap=tipOffset[k];
+    const r=Math.min(k,EMAIN-1),cap=tipOffset[k]*rabbit.size;
     const x=px[r]+tx[r]*cap,y=py[r]+ty[r]*cap,z=pz[r]+tz[r]*cap;
     for(let j=0;j<ER;j++,o+=3,i+=5){
-      const width=profile[i],depth=profile[i+1],nw=profile[i+2],nd=profile[i+3],nt=profile[i+4];
+      const width=profile[i]*rabbit.size,depth=profile[i+1]*rabbit.size,nw=profile[i+2],nd=profile[i+3],nt=profile[i+4];
       pos[o]=x+wx[r]*width+dx[r]*depth;pos[o+1]=y+wy[r]*width+dy[r]*depth;pos[o+2]=z+wz[r]*width+dz[r]*depth;
       nor[o]=wx[r]*nw+dx[r]*nd+tx[r]*nt;nor[o+1]=wy[r]*nw+dy[r]*nd+ty[r]*nt;nor[o+2]=wz[r]*nw+dz[r]*nd+tz[r]*nt;
     }
@@ -3829,7 +3910,8 @@ function drawEarsGL(shadow) {
   if(!shadow) ears.forEach((e,i)=>buildEar(e,i));
   for (let i = 0; i < 2; i++) {
     const fever=FEV.t>0 && state==='play';
-    drawDyn(earM[i],earM[i].pos,earM[i].nor,earM[i].n,fever?rgb('#fff1b0'):FUR,.12,fever?.83:0,!shadow);
+    const rage=rabbit.rage>0 && state==='play';
+    drawDyn(earM[i],earM[i].pos,earM[i].nor,earM[i].n,rage?rgb('#ffd1a1'):fever?rgb('#fff1b0'):FUR,.12,rage?.63:fever?.83:0,!shadow);
   }
 }
 
@@ -3895,7 +3977,9 @@ function drawTrailGL() {
 function addCharacters() {
   for (const p of people) pushPerson(p);
   pushPickups(); pushBombs();
+  drawEncounterModels();
   pushRabbit();
+  drawEyeRays();
 }
 // 一批贴地三角形绘制所有预警。使用和角色相同的深度测试，楼体会遮住墙后的红线。
 let threatVertices=new Float32Array(4096),threatIndices=new Uint32Array(2048);
@@ -3935,12 +4019,31 @@ function drawThreatGround(){
     triangle(first,first+1,first+2);triangle(first,first+2,first+3);
   }
   const threat=[1,.21,.17,.87],faint=[1,.25,.17,.24],ice=[.45,.85,1,.85];
+  const pelletLine=[1,.59,.32,.86], pelletFill=[1,.48,.26,.29], netLine=[.82,.53,1,.88];
+  function rangedWarning(a){
+    if(a.t>a.wind)return;
+    const reach=Math.min(380,Math.hypot(a.tx-a.x,a.ty-a.y));
+    if(a.kind==='net'){
+      band(a.tx,a.ty,37,3.2,netLine);
+      band(a.tx,a.ty,37*(a.t/a.wind),2,netLine);
+      strip(a.x,a.y,a.ux,a.uy,reach,3.5,[.77,.42,1,.30]);
+    }else{
+      const car=a.kind==='patrol', end=car?350:reach, width=car?26:8;
+      strip(a.x,a.y,a.ux,a.uy,end,width,pelletFill);
+      strip(a.x,a.y,a.ux,a.uy,end,car?3:1.9,pelletLine);
+      if(!car)band(a.tx,a.ty,15,3,pelletLine);
+    }
+  }
   for(const p of people){
     if((p.st!==0 && p.st!==3)||Math.abs(p.x-camX)>490 || Math.abs(p.y-camY)>650) continue;
     if(p.type===1) band(p.x,p.y,19*p.sc,2.5,[.33,.18,.13,.36]);
-    if(p.type===4) band(p.x,p.y,22*p.sc,4.3,[1,.17,.12,.8]);
+    if(p.type===4){
+      band(p.x,p.y,25*p.sc,4.8,[1,.17,.12,.86]);
+      band(p.x,p.y,29*p.sc,2,[1,.47,.31,.58]);
+    }
     const a=p.attack; if(!a || a.t>a.wind) continue;
     const progress=a.t/a.wind;
+    if(a.kind==='net' || a.kind==='foam'){rangedWarning(a);continue;}
     if(a.kind==='rush'){
       const length=p.type===4?283:297;
       strip(a.x,a.y,a.ux,a.uy,length,10,faint);strip(a.x,a.y,a.ux,a.uy,length,1.9,threat);
@@ -3953,6 +4056,19 @@ function drawThreatGround(){
       const pan=a.kind==='pan',x=pan?p.x:a.tx,y=pan?p.y:a.ty,r=pan?145:a.kind==='sound'?100:65;
       band(x,y,r,4.3,threat);band(x,y,r*progress,3,threat);band(x,y,r,r,faint);
     }
+  }
+  for(const v of vehicles){
+    if(v.st!==0 || !nearWorld(v.x,v.y))continue;
+    band(v.x,v.y,v.width+11,2.8,pelletLine);
+    if(v.attack)rangedWarning(v.attack);
+  }
+  for(const cage of cages.values()){
+    if(cage.hp>0 && nearWorld(cage.x,cage.y,285,550))band(cage.x,cage.y,32+Math.sin(gtime*3+cage.variety)*1.6,2.8,cueColors[cage.style.kind]);
+  }
+  if(rabbit.rage>0)band(rabbit.x,rabbit.y,59*rabbit.size,3.9,[1,.54,.22,.82]);
+  if(SK.q>0){
+    const f=1-SK.q/JUMP_DURATION;
+    band(rabbit.x,rabbit.y,44+92*f,3.1,[1,.8,.47,.75]);
   }
   for(const z of dangerZones){
     const x=z.kind==='snow'?z.tx:z.x,y=z.kind==='snow'?z.ty:z.y;
@@ -3992,8 +4108,8 @@ function drawParts() {
     const margin=Math.max(4,q.size*a.s*2.2+3);
     if(a.x < -margin || a.x > w+margin || a.y < -margin || a.y > h+margin)continue;
     if (q.type === 'dust') {
-      ctx.fillStyle = 'rgba(233,226,207,' + (0.6 * (1 - f)).toFixed(3) + ')';
-      ctx.beginPath(); ctx.arc(a.x, a.y, q.size * (1 + f * 1.1) * a.s, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#e9e2cf';ctx.globalAlpha=.6*(1-f);
+      ctx.beginPath(); ctx.arc(a.x, a.y, q.size * (1 + f * 1.1) * a.s, 0, TAU); ctx.fill();ctx.globalAlpha=1;
     } else if (q.type === 'ring') {
       ctx.globalAlpha = (1 - f) * 0.9; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, 4 * (1 - f));
       const rr = q.size * a.s * (.3 + f * 1.5); ctx.beginPath(); ctx.ellipse(a.x, a.y, rr, rr * .8, 0, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
@@ -4006,18 +4122,44 @@ function drawParts() {
     }
   }
 }
+const LABEL_SIZE=56,labelCache=new Map();
+const labelFont='900 '+LABEL_SIZE+'px "PingFang SC","Microsoft YaHei",sans-serif';
+const labelMeasure=document.createElement('canvas').getContext('2d');
+labelMeasure.font=labelFont;
+function labelSprite(text,color){
+  const key=color+'|'+text;
+  let canvas=labelCache.get(key);
+  if(canvas)return canvas;
+  const letters=Array.from(text), spacing=LABEL_SIZE*.075;
+  const widths=letters.map(letter=>labelMeasure.measureText(letter).width);
+  const lineWidth=widths.reduce((sum,width)=>sum+width,0)+spacing*Math.max(0,letters.length-1);
+  canvas=document.createElement('canvas');
+  canvas.width=Math.ceil(lineWidth+LABEL_SIZE);canvas.height=LABEL_SIZE*2;
+  const pen=canvas.getContext('2d');
+  pen.font=labelFont;pen.textAlign='center';pen.textBaseline='middle';pen.lineJoin='round';
+  pen.strokeStyle='#142331';pen.lineWidth=LABEL_SIZE*.155;pen.fillStyle=color;
+  let offset=(canvas.width-lineWidth)*.5;
+  const centers=widths.map(width=>{const center=offset+width*.5;offset+=width+spacing;return center;});
+  for(let i=0;i<letters.length;i++)pen.strokeText(letters[i],centers[i],canvas.height*.5);
+  for(let i=0;i<letters.length;i++)pen.fillText(letters[i],centers[i],canvas.height*.5);
+  if(labelCache.size>=96)labelCache.delete(labelCache.keys().next().value);
+  labelCache.set(key,canvas);
+  return canvas;
+}
+function paintLabel(text,color,x,y,size){
+  const sprite=labelSprite(text,color), scale=size/LABEL_SIZE;
+  const width=sprite.width*scale,height=sprite.height*scale;
+  ctx.drawImage(sprite,x-width*.5,y-height*.5,width,height);
+}
 function drawTexts() {
   if(!texts.length)return;
-  ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';ctx.strokeStyle=OUTC;
   for (const t of texts) {
     const a = P(t.x, t.y, t.z), f = t.t / t.life;
     const pop = f < 0.15 ? 0.5 + f / 0.15 * 0.7 : f < 0.3 ? 1.2 - (f - 0.15) / 0.15 * 0.2 : 1;
-    const sz=22*t.size*pop,margin=(t.s.length+2)*sz;
+    const sz=24*t.size*pop,margin=(t.s.length+2)*sz;
     if(a.y < -2*sz || a.y>h+2*sz || a.x < -margin || a.x>w+margin)continue;
     ctx.globalAlpha = f > 0.7 ? 1 - (f - 0.7) / 0.3 : 1;
-    ctx.font = '900 ' + sz.toFixed(1) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.lineWidth=sz*.28;ctx.strokeText(t.s,a.x,a.y);
-    ctx.fillStyle = t.col; ctx.fillText(t.s, a.x, a.y);
+    paintLabel(t.s,t.col,a.x,a.y,sz);
   }
   ctx.globalAlpha = 1;
 }
@@ -4103,7 +4245,8 @@ function draw() {
   renderGL();
   // The 2D canvas retains its pixels between presents. A clean vignette can be reused
   // until a particle, weather or screen resize changes this layer.
-  const stillOverlay=TM!==1 && TM!==3 && !parts.length && !texts.length &&
+  const clue=state==='play'?nearEncounterCue():null;
+  const stillOverlay=!clue && !RUN.boss && TM!==1 && TM!==3 && !parts.length && !texts.length &&
     FEV.t<=0 && SK.shield<=0 && grabN<=mobMax()*.5 &&
     !people.some(p=>(p.st===2 && p.lieT<=3.2) || (p.type===3 && (p.st===0 || p.st===3)));
   if(stillOverlay && overlayStatic)return;
@@ -4111,10 +4254,13 @@ function draw() {
   ctx.clearRect(0, 0, w, h);
   drawDanger(); drawDizzy(); drawGoldSparkle(); drawShield(); drawFever(); drawParts(); drawTexts();
   drawWeather(); drawVignette();
+  drawEncounterLabels(clue);
 }
 /* ========== UI：战斗 HUD / 流程 / 结算 ========== */
 let scoreDirty = false, paused = false, cardOpen = false;
-const scoreEl = $('score'), subEl = $('sub'), mobEl = $('mob'), toastEl = $('toast'), spinBtn = $('spinBtn'), spBtn = $('spBtn'), bossEl = $('boss');
+const scoreEl = $('score'), subEl = $('sub'), mobEl = $('mob'), toastEl = $('toast'), spinBtn = $('spinBtn'), spBtn = $('spBtn'), bossEl = $('boss'), shoveBtn=$('shoveBtn');
+const healthEl=$('rabbitHealth'), healthFill=healthEl.querySelector('i'), healthValue=healthEl.querySelector('strong'), powerStatus=$('powerStatus');
+let lastHealth=-1,lastPower='';
 const fmtT = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
 function showToast(s) { toastEl.textContent = s; toastEl.classList.remove('show'); void toastEl.offsetWidth; toastEl.classList.add('show'); }
@@ -4186,16 +4332,29 @@ function updateHud() {
     mobEl.firstElementChild.style.width=Math.min(100,grabN/mm*100)+'%';
     mobEl.lastElementChild.textContent='被围住 '+grabN+'/'+mm;lastGrab=grabN;lastMobMax=mm;
   }
+  if(lastHealth!==rabbit.hp){
+    lastHealth=rabbit.hp;healthFill.style.width=rabbit.hp+'%';healthValue.textContent=rabbit.hp;
+    healthEl.setAttribute('aria-valuenow',rabbit.hp);healthEl.classList.toggle('low',rabbit.hp<=30);
+  }
+  const power=[rabbit.rage>0?'巨兔 '+Math.ceil(rabbit.rage)+'s':'',rabbit.laser>0?'激光 '+Math.ceil(rabbit.laser)+'s':'',RUN.netSnare>0?'被网住':''].filter(Boolean).join('  ·  ');
+  if(power!==lastPower){lastPower=power;powerStatus.textContent=power;powerStatus.classList.toggle('hidden',!power);}
   const bossOn=RUN.boss && !RUN.bossDead && state==='play';
+  $('hud').classList.toggle('boss-present',Boolean(bossOn));
   bossEl.classList.toggle('hidden', !bossOn);
   if(bossOn){
-    const label=MAPS[RUN.map].boss+'  '+RUN.boss.hp+'/'+RUN.bossMax;
+    const boss=RUN.boss,name=MAPS[RUN.map].boss+(RUN.bossCount>1?' #'+boss.bossNumber:'');
+    const ratio=boss.hp+'/'+RUN.bossMax,label=name+' '+ratio;
     if(lastBossLabel!==label){
-      bossEl.firstElementChild.style.width=Math.max(0,RUN.boss.hp/RUN.bossMax*100)+'%';
-      bossEl.lastElementChild.textContent=label;lastBossLabel=label;
+      bossEl.querySelector('i').style.width=Math.max(0,boss.hp/RUN.bossMax*100)+'%';
+      bossEl.querySelector('strong').textContent=name;
+      bossEl.querySelector('span').textContent=ratio;
+      bossEl.setAttribute('aria-label',name+' 体力');
+      bossEl.setAttribute('aria-valuemax',RUN.bossMax);bossEl.setAttribute('aria-valuenow',boss.hp);
+      lastBossLabel=label;
     }
   }
   actionReadout(spinBtn,'旋风',rabbit.spinCD,rabbit.spin>0?'转圈中':'');
+  actionReadout(shoveBtn,'推撞',rabbit.shoveCD);
   const sp=spOf(SK.id);
   if(spBtn.dataset.id!==sp.id) spBtn.dataset.id=sp.id;
   actionReadout(spBtn,sp.name,SK.cd,sp.id==='shield' && SK.shield>0?'护盾中':'');
@@ -4204,14 +4363,16 @@ function updateHud() {
 /* ---------- 一局的开始 / 重置 ---------- */
 function resetGame() {
   streetProps.clear();treeBeds.clear();propDamage.clear();propRow=null;
+  resetEncounters();resetPowerUps();RUN.netSnare=0;
   people = []; parts = []; texts = []; pickups = []; bombs = [];
   score = 0; gtime = 0; ptime = 0; combo = 0; comboT = 0; maxCombo = 0; grabN = 0; shake = 0; hitstop = 0; spawnT = 0; liftT = 0;
   Object.assign(rabbit,{x:0,y:0,vx:0,vy:0,z:0,spin:0,spinCD:0,earUp:1,hurt:0,sq:0,face:0,joy:0,
-    spring:0,springV:0,bumpPose:0,bumpX:0,bumpY:0,bumpAtX:0,bumpAtY:0,wallHeld:false,twirl:0,recoil:0,glint:0,gait:0,spinSpan:0,spinDir:1,lastSpinDir:-1,turnDir:1,turnMemory:0,turnArc:0,inputYaw:null});
+    spring:0,springV:0,bumpPose:0,bumpX:0,bumpY:0,bumpAtX:0,bumpAtY:0,wallHeld:false,twirl:0,recoil:0,glint:0,gait:0,spinSpan:0,spinDir:1,lastSpinDir:-1,turnDir:1,turnMemory:0,turnArc:0,inputYaw:null,hp:RABBIT_HP,hitGuard:0,size:1,rage:0,laser:0,shoveCD:0});
   for(const [i,joint] of earJoints.entries()) Object.assign(joint,{x:i?-16:16,y:-3,h:86});
   SK.dash = 0; SK.q = 0; SK.shield = 0; SK.h = 0;
   camX=0;camY=0;trail=[];rabbit.yaw=state==='menu' && menuMode==='still'?Math.PI-wardYaw:Math.PI;resetEars();
   if(state==='play' || state==='menu')syncStreetProps();
+  if(state==='play')syncEncounters(propRow);
   if(state==='play' || (state==='menu' && menuMode==='demo')){
     const startingCrowd=camMode==='home'?5:12;
     for(let i=0;i<startingCrowd;i++)spawnPerson(true);
@@ -4259,7 +4420,7 @@ function refreshPauseSound(){
 function openPause(){
   if(paused || cardOpen || (state!=='play' && state!=='win' && state!=='fail'))return;
   paused=true;releaseControls();refreshPauseSound();
-  $('pauseRound').textContent=RUN.lv?`${RUN.lv.map+1}-${RUN.lv.idx+1} ${RUN.lv.n}`:`无尽 · ${MAPS[RUN.map].name}`;
+  $('pauseRound').textContent=RUN.lv?`${chapterNumber(RUN.lv.map)}-${RUN.lv.idx+1} ${RUN.lv.n}`:`无尽 · ${MAPS[RUN.map].name}`;
   $('pauseBtn').setAttribute('aria-expanded','true');$('hud').inert=true;
   $('pause').classList.remove('hidden');$('pResume').focus({preventScroll:true});
 }
@@ -4284,6 +4445,8 @@ spinBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropaga
 spBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); audio(); useSpecial(); });
 spinBtn.addEventListener('click',e=>{if(e.detail===0){audio();trySpin();}});
 spBtn.addEventListener('click',e=>{if(e.detail===0){audio();useSpecial();}});
+shoveBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();audio();useShove();});
+shoveBtn.addEventListener('click',e=>{if(e.detail===0){audio();useShove();}});
 
 /* ---------- 结算 ---------- */
 function rankOf(n) { return n < 15 ? '路人甲都比你强' : n < 35 ? '耳朵学徒' : n < 60 ? '兔耳大侠' : n < 100 ? '拍人狂魔' : '耳光之神'; }
@@ -4292,13 +4455,13 @@ function showResult() {
   const cc = claimCount();
   const achBlk = cc > RUN.claimBefore ? '<button class="btn yel sm" id="rAch" style="margin:0 0 8px">🏆 有 ' + cc + ' 项奖励等你领取 ›</button>' : '';
   if (l) {
-    const name = (l.map + 1) + '-' + (l.idx + 1) + ' ' + l.n;
+    const name = (chapterNumber(l.map)) + '-' + (l.idx + 1) + ' ' + l.n;
     if (RUN.win) {
       h += '<div class="rib">' + (l.isBoss ? 'Boss 击败！' : '过关！') + '</div><div class="runName">' + name + '</div>';
       h += '<div class="stars">' + [1, 2, 3].map(i => '<s class="' + (i <= RUN.stars ? 'pop' : 'no') + '" style="animation-delay:' + (0.25 + i * 0.22) + 's">★</s>').join('') + '</div>';
       h += '<div class="stats"><div>' + RUN.ko + '<span>拍飞</span></div><div>' + maxCombo + '<span>最高连击</span></div><div>' + fmtT(RUN.t) + '<span>用时</span></div></div>';
       h += '<div class="rw">' + CARROT_ICON + ' 收集 ' + RUN.coins + '　＋ ' + (RUN.first ? '首通奖励 ' : '通关奖励 ') + RUN.reward + (RUN.newStars ? '<br><span style="font-size:12px">新增 ' + RUN.newStars + ' 颗星（每颗 +40）</span>' : (RUN.first ? '' : '<br><span style="font-size:12px">重复通关只有少量奖励，去刷更高星级吧</span>')) + '</div>' + achBlk;
-      const nx = l.i + 1 < LEVELS.length;
+      const nx = nextChapterLevel(l.i)!==undefined;
       h += nx ? '<button class="btn green" id="rNext">下一关 ▶</button>' : '<button class="btn yel" id="rNext">🎉 全部通关！</button>';
       h += '<div class="row" style="margin-top:8px"><button class="btn blue sm" id="rRetry">再玩一次</button><button class="btn sm" id="rSel">选关</button></div>';
     } else {
@@ -4319,7 +4482,7 @@ function showResult() {
   ($('rNext') || $('rRetry'))?.focus({preventScroll:true});
   const on = (id, f) => { const e = $(id); if (e) e.onclick = f; };
   on('rRetry', restartRun); on('rHome', () => enterMenu('home')); on('rSel', () => { enterMenu('lvsel'); }); on('rUp', () => enterMenu('skl')); on('rAch', () => enterMenu('ach'));
-  on('rNext', () => { if (l && l.i + 1 < LEVELS.length) startLevel(l.i + 1); else enterMenu('lvsel'); });
+  on('rNext',()=>{const next=nextChapterLevel(l.i);if(next!==undefined)startLevel(next);else enterMenu('lvsel');});
   on('rShare', async () => {
     const text='我在【兔耳狂拍】无尽模式拍飞了 '+RUN.ko+' 个路人，拿到 '+score+' 分！';
     try { if (navigator.share) await navigator.share({ title: '兔耳狂拍', text, url: location.href }); else { await navigator.clipboard.writeText(text + ' ' + location.href); bannerMsg('已复制战绩'); } }
@@ -4369,12 +4532,13 @@ let curScr = 'home', lvMap = 0, sklTab = 'sp';
 const SCRS = ['home', 'lvsel', 'ward', 'skl', 'ach'];
 
 function refreshCounts() {
-  document.querySelectorAll('.cnt').forEach(e => e.textContent = SAVE.carrots);
-  $('hCarrot').textContent = SAVE.carrots; $('hStars').textContent = starsTotal() + '/' + LEVELS.length * 3;
+  const wallet=TRIAL_MODE?'∞':SAVE.carrots;
+  document.querySelectorAll('.cnt').forEach(e=>e.textContent=wallet);
+  $('hCarrot').textContent=wallet; $('hStars').textContent = starsTotal() + '/' + LEVELS.length * 3;
   $('sndBtn').setAttribute('aria-pressed',String(SAVE.sound));
   $('sndBtn').title=SAVE.sound?'关闭声音':'开启声音';
 }
-function nextLevelIdx() { for (let i = 0; i < LEVELS.length; i++) if (lvUnlocked(i) && !lvCleared(i)) return i; return LEVELS.length - 1; }
+function nextLevelIdx(){return LEVEL_ORDER.find(i=>lvUnlocked(i) && !lvCleared(i))??LEVEL_ORDER.at(-1);}
 
 function enterMenu(scr) {
   releaseControls();
@@ -4411,8 +4575,8 @@ function homeDialog(id,open,opener){
   else $(opener).focus({preventScroll:true});
 }
 function renderHome() {
-  const i = nextLevelIdx(), all = SAVE.stars[LEVELS.length - 1] > 0 && lvCleared(i) && i === LEVELS.length - 1;
-  $('storyTip').textContent = all ? '全部通关！去刷三星吧' : '第 ' + (LEVELS[i].map + 1) + '-' + (LEVELS[i].idx + 1) + ' 关 · ' + LEVELS[i].n;
+  const i=nextLevelIdx(), all=LEVEL_ORDER.every(lvCleared);
+  $('storyTip').textContent = all ? '全部通关！去刷三星吧' : '第 ' + (chapterNumber(LEVELS[i].map)) + '-' + (LEVELS[i].idx + 1) + ' 关 · ' + LEVELS[i].n;
   $('endTip').textContent=SAVE.endless[SAVE.map]?'最高 '+SAVE.endless[SAVE.map]+' 分':'';
   const n = claimCount(); $('achDot').classList.toggle('hidden', !n); $('achDot').textContent = n;
 }
@@ -4425,7 +4589,8 @@ $('sndBtn').addEventListener('click', () => { audio();SAVE.sound=!SAVE.sound;sou
 $('btnEndless').addEventListener('click', () => {
   audio(); sfx.click();
   const c = $('briefCard');
-  const choices=MAPS.map((map,i)=>{
+  const choices=MAP_ORDER.map(i=>{
+    const map=MAPS[i];
     const unlocked=mapUnlocked(i),status=unlocked?'最高 '+SAVE.endless[i]+' 分':'未解锁';
     return '<button type="button" class="homeMap" data-m="'+i+'" '+(unlocked?'':'disabled')+'><i class="mapMarker" aria-hidden="true"></i><span>'+map.name+'</span><small>'+status+'</small></button>';
   });
@@ -4439,7 +4604,7 @@ $('btnEndless').addEventListener('click', () => {
 const NODE_X = [24, 62, 32, 72, 30, 54];
 function themeCss(m) { const t = THEMES[m]; const c = a => 'rgb(' + a.map(v => Math.round(v * 255)).join(',') + ')'; return [c(t.sky), c(t.fog)]; }
 function renderLvSel() {
-  $('mapTabs').innerHTML = MAPS.map((m, i) => '<button class="tab ' + (i === lvMap ? 'on' : '') + (mapUnlocked(i) ? '' : ' lock') + '" data-m="' + i + '" aria-pressed="' + (i === lvMap) + '" aria-label="' + m.name + (mapUnlocked(i) ? '' : '，未解锁') + '"><i class="mapMarker" aria-hidden="true"></i>' + m.name + '</button>').join('');
+  $('mapTabs').innerHTML = MAP_ORDER.map(i=>[MAPS[i],i]).map(([m,i])=> '<button class="tab ' + (i === lvMap ? 'on' : '') + (mapUnlocked(i) ? '' : ' lock') + '" data-m="' + i + '" aria-pressed="' + (i === lvMap) + '" aria-label="' + m.name + (mapUnlocked(i) ? '' : '，未解锁') + '"><i class="mapMarker" aria-hidden="true"></i>' + m.name + '</button>').join('');
   const m = MAPS[lvMap], [c1, c2] = themeCss(lvMap); $('lvsel').style.setProperty('--sk1', c1); $('lvsel').style.setProperty('--sk2', c2);
   $('mapInfo').dataset.m=lvMap;
   $('mapInfo').innerHTML = '<b>' + m.name + '</b><span>' + m.modText + '<br>Boss · ' + m.boss + '</span>';
@@ -4467,7 +4632,7 @@ $('path').addEventListener('click', e => {
 });
 function openBrief(i) {
   const l = LEVELS[i], st = SAVE.stars[i], c = $('briefCard');
-  c.innerHTML = '<h3>' + (l.map + 1) + '-' + (l.idx + 1) + ' ' + l.n + '</h3><div class="meta"><span>⏱ ' + (l.k === 'survive' ? l.v + ' 秒' : '限时 ' + fmtT(l.t)) + '</span><span>🌊 3 波</span><span>🧍 围住 ' + l.mob + ' 人被抬走</span></div>' +
+  c.innerHTML = '<h3>' + (chapterNumber(l.map)) + '-' + (l.idx + 1) + ' ' + l.n + '</h3><div class="meta"><span>⏱ ' + (l.k === 'survive' ? l.v + ' 秒' : '限时 ' + fmtT(l.t)) + '</span><span>🌊 3 波</span><span>🧍 围住 ' + l.mob + ' 人被抬走</span></div>' +
     '<div class="obj">' + objText(l) + '</div>' +
     '<div class="st ' + (st >= 1 ? 'on' : '') + '"><i>★</i>通关</div><div class="st ' + (st >= 2 ? 'on' : '') + '"><i>★</i>' + condText(l.s2) + '</div><div class="st ' + (st >= 3 ? 'on' : '') + '"><i>★</i>' + condText(l.s3) + '</div>' +
     (l.tip ? '<div class="tip">💡 ' + l.tip + '</div>' : '') +
@@ -4492,7 +4657,7 @@ function renderWard() {
   }
   const total=starsTotal();
   for(const button of grid.children){
-    const s=skinOf(button.dataset.id), equipped=SAVE.skin===s.id, owned=SAVE.skins.includes(s.id);
+    const s=skinOf(button.dataset.id), equipped=SAVE.skin===s.id, owned=ownsSkin(s.id);
     const locked=!owned && total<(s.need || 0);
     const status=equipped?'已选用':owned?'已解锁':locked?'需要 '+s.need+' 颗星':s.price+' 根胡萝卜';
     button.querySelector('.st').innerHTML=owned?status:locked?LOCK_ICON+' ★'+s.need:CARROT_ICON+' '+s.price;
@@ -4500,7 +4665,7 @@ function renderWard() {
     button.setAttribute('aria-pressed',String(s.id===PREV_SKIN));
     button.setAttribute('aria-label',s.name+'，'+status);
   }
-  const s=skinOf(PREV_SKIN), owned=SAVE.skins.includes(s.id), equipped=s.id===SAVE.skin;
+  const s=skinOf(PREV_SKIN), owned=ownsSkin(s.id), equipped=s.id===SAVE.skin;
   const missingStars=Math.max(0,(s.need || 0)-total), missingCoins=Math.max(0,s.price-SAVE.carrots);
   $('wName').textContent=s.name+(equipped?'':' · 预览');
   $('wPerk').textContent=s.perkText;
@@ -4521,7 +4686,7 @@ $('wGrid').addEventListener('click',e=>{
 $('wDo').addEventListener('click',()=>{
   const s=skinOf(PREV_SKIN);
   if(s.id===SAVE.skin) return;
-  const owned=SAVE.skins.includes(s.id);
+  const owned=ownsSkin(s.id);
   if(!owned && (!skinUnlockable(s) || SAVE.carrots<s.price)) return;
   sfx.click();
   if(!owned){
@@ -4566,7 +4731,7 @@ function renderSkl() {
   let h = '';
   if (specials) {
     h = SPECIALS.map(s => {
-      const own = SAVE.skills.includes(s.id), eq = SAVE.skill === s.id;
+      const own = ownsSkill(s.id), eq = SAVE.skill === s.id;
       const b = eq ? '<button class="btn sm off">已装备</button>' : own ? '<button class="btn green sm" data-a="eq" data-id="' + s.id + '">装备</button>' : '<button class="btn yel sm" data-a="buy" data-id="' + s.id + '">' + CARROT_ICON + ' ' + s.price + '</button>';
       return '<div class="li ' + (eq ? 'done' : '') + '"><div class="ic" data-skill="' + s.id + '"><i class="skillMark" aria-hidden="true"></i></div><div class="tx"><b>' + s.name + '</b><span>' + s.desc + '</span><span>冷却 ' + (s.cd * PERK0().skillCD).toFixed(1) + ' 秒</span></div>' + b + '</div>';
     }).join('');
@@ -4574,7 +4739,7 @@ function renderSkl() {
     h = UPGRADES.map(u => {
       const lv = SAVE.up[u.id], mx = lv >= u.max, cost = upCost(u, lv);
       return '<div class="li"><div class="ic">' + u.icon + '</div><div class="tx"><b>' + u.name + '　Lv.' + lv + '</b><span>' + u.desc(lv) + (mx ? '（已满级）' : ' → ' + u.desc(lv + 1)) + '</span><div class="pips">' + Array.from({ length: u.max }, (_, k) => '<i class="' + (k < lv ? 'f' : '') + '"></i>').join('') + '</div></div>' +
-        (mx ? '<button class="btn sm off">满级</button>' : '<button class="btn yel sm" data-a="up" data-id="' + u.id + '">' + CARROT_ICON + ' ' + cost + '</button>') + '</div>';
+        (mx ? '<button class="btn sm off">满级</button>' : '<button class="btn yel sm" data-a="up" data-id="' + u.id + '">' + (TRIAL_MODE?'升级':CARROT_ICON+' '+cost) + '</button>') + '</div>';
     }).join('');
   }
   $('sList').innerHTML = h;
@@ -4586,7 +4751,7 @@ $('sList').addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, id = b.dataset.id; sfx.click();
   if (a === 'eq') { SAVE.skill = id; }
   else if (a === 'buy') { const s = spOf(id); if (SAVE.carrots < s.price) { bannerMsg(CARROT_ICON + ' 胡萝卜不够啦'); return; } SAVE.carrots -= s.price; SAVE.skills.push(id); SAVE.skill = id; sfx.levelup(); bannerMsg('🎉 学会了特技：' + s.name); }
-  else if (a === 'up') { const u = UPGRADES.find(x => x.id === id), lv = SAVE.up[id], c = upCost(u, lv); if (SAVE.carrots < c) { bannerMsg(CARROT_ICON + ' 胡萝卜不够啦'); return; } SAVE.carrots -= c; SAVE.up[id]++; sfx.levelup(); }
+  else if (a === 'up') { const u = UPGRADES.find(x => x.id === id), lv = SAVE.up[id], c = upCost(u, lv); if(lv>=u.max)return; if(!spendCarrots(c)){bannerMsg(CARROT_ICON+' 胡萝卜不够啦');return;} SAVE.up[id]++; sfx.levelup(); }
   calcPerk(); checkAchs(); saveNow(); refreshCounts(); renderSkl();
 });
 

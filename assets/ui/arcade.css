@@ -459,3 +459,50 @@ button:focus-visible, #hud #pauseBtn:focus-visible {
 #game.capsule-tight #home { padding-top: var(--below-capsule); }
 #game.capsule-tight #hud { --hud-top: var(--below-capsule); }
 #game.capsule-tight #hudPanel { max-width: calc(100% - var(--safe-left) - var(--safe-right)); }
+
+/* Battle status and the third right-thumb action. */
+#rabbitHealth {
+  display:grid;grid-template-columns:15px minmax(0,1fr) 25px;align-items:center;gap:5px;
+  margin:4px 2px 0 5px;padding:3px 6px;height:23px;border:1px solid #85686d;
+  border-radius:7px;background:#2d2a3af5;color:#fff3de;
+}
+#rabbitHealth span {color:#ff9990;font:bold 13px/1 system-ui;text-align:center}
+#rabbitHealth b {height:8px;border-radius:5px;background:#574050;box-shadow:inset 0 0 0 1px #765665;overflow:hidden}
+#rabbitHealth i {display:block;width:100%;height:100%;border-radius:5px;background:linear-gradient(90deg,#f3707a,#ffc385);transition:width .14s ease-out}
+#rabbitHealth strong {font:800 11px/1 system-ui;text-align:right}
+#rabbitHealth.low {border-color:#ff9686}
+#rabbitHealth.low i {background:#fa7177}
+#powerStatus {margin:4px 2px 0 6px;padding:3px 6px;color:#fff2d4;background:#35364deb;border:1px solid #9786a0;border-radius:6px;text-align:center;font:800 11px/1.16 system-ui}
+#boss {
+  position:absolute;left:50%;top:calc(var(--hud-top) + 151px);width:min(278px,calc(100% - var(--hud-left) - var(--hud-right)));
+  transform:translateX(-50%);padding:4px 7px 5px;border:1.5px solid #fd9b89;border-radius:8px;
+  background:#34283bea;color:#ffe7d9;text-align:center;box-shadow:0 2px 5px #161b2a8a;
+}
+#boss strong {display:block;font:850 12px/1.15 system-ui;letter-spacing:.12em}
+#boss div {position:relative;height:13px;margin-top:3px;border-radius:4px;background:#573b4c;overflow:hidden}
+#boss i {height:100%;background:linear-gradient(90deg,#bc505f,#e97871);transition:width .16s ease-out}
+#boss span {position:absolute;inset:0;font:800 10px/13px system-ui;text-shadow:0 1px 2px #3e2438}
+#toast {font-size:20px;letter-spacing:.13em;color:#fff0bf;-webkit-text-stroke:2.6px #142331;paint-order:stroke fill;text-shadow:0 2px 1px #142331}
+#hud #toast,#hud #wave {top:calc(var(--hud-top) + 150px)}
+#hud.boss-present #toast,#hud.boss-present #wave {top:calc(var(--hud-top) + 198px)}
+#wave b {letter-spacing:.095em}
+#attackDock {--shove-size:59px}
+#shoveBtn {
+  position:absolute;right:calc(var(--spin-size) + 10px);bottom:calc(20px + (var(--spin-size) - var(--shove-size))/2);
+  width:var(--shove-size);height:var(--shove-size);gap:3px;
+}
+#shoveBtn:not(.cooling) {--face:#c0dbea;--rim:#dfedf2;--base:#5b788b}
+#shoveBtn strong {font-size:12px}
+#shoveBtn small {font-size:10px}
+.shoveMark {
+  width:21px;height:13px;background:currentColor;
+  clip-path:polygon(0 35%,52% 35%,52% 0,100% 50%,52% 100%,52% 65%,0 65%,13% 50%);
+}
+@media(max-width:350px){
+  #attackDock {--shove-size:52px}
+  #shoveBtn {right:calc(var(--spin-size) + 7px);gap:2px}
+  #boss {top:calc(var(--hud-top) + 145px)}
+}
+@media(prefers-reduced-motion:reduce){
+  #rabbitHealth i,#boss i {transition:none}
+}

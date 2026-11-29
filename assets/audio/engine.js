@@ -259,6 +259,37 @@ const sfx = {
     foley('swish', 0.72, 1.63);
     foley('squeak', 0.30, 1.31, 0.055);
   },
+  shove() {
+    if (!soundGate('shove', 0.16)) return;
+    foley('swish', 0.62, 1.06);
+    foley('paw', 0.48, 0.93, 0.034);
+  },
+  toss(net) {
+    if (!soundGate('toss', 0.15)) return;
+    foley(net ? 'swish' : 'plop', 0.58, net ? 1.18 : 0.93);
+  },
+  reflect() {
+    if (!soundGate('reflect', 0.13)) return;
+    foley('wood', 0.43, 1.30);
+    foley('squeak', 0.42, 1.10, 0.035);
+  },
+  rescue() {
+    if (!soundGate('rescue', 0.36)) return;
+    foley('rabbit', 0.32, 1.12);
+    jingle([[74, 0, 0.46], [79, 0.094, 0.50], [86, 0.24, 0.48]]);
+  },
+  rage() {
+    if (!soundGate('rage', 0.5)) return;
+    duckMusic(.48);
+    foley('thump', 0.82, 0.83);
+    foley('rabbit', 0.65, 0.73, 0.085);
+    jingle([[55, 0, 0.58], [67, .16, 0.56], [74, .30, 0.49]]);
+  },
+  laser() {
+    if (!soundGate('laser', 0.4)) return;
+    foley('twang', .52, 1.33);
+    jingle([[72, 0, .40], [78, .07, .45], [84, .14, .49], [90, .23, .42]]);
+  },
   boom() {
     if (!soundGate('boom', 0.23)) return;
     duckMusic(0.53);

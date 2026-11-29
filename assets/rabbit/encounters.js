@@ -1,0 +1,475 @@
+'use strict';
+
+const RABBIT_HP = 100;
+const RAGE_DURATION = 7;
+const MOMENT_DURATION = .72;
+const CAGE_STYLES = [
+  { kind:'wood', title:'木条笼', tip:'再打一次门闩', help:'甩耳或推撞两次', hits:2, color:'#e9b266', height:57 },
+  { kind:'lure', title:'警卫笼', tip:'引弹丸打中门锁', help:'引弹丸打中门锁', hits:1, color:'#c393ee', height:66 },
+  { kind:'plate', title:'机关笼', tip:'踩住发光踏板', help:'踩住发光踏板', hits:1, color:'#6dd8c2', height:60 },
+  { kind:'ram', title:'重门笼', tip:'推撞击丸砸开', help:'用撞击丸砸开', hits:1, color:'#f58e72', height:70 }
+];
+const EXTRA_PROPS = [
+  { shape:'crate', hits:2, width:21, depth:19, height:36, material:'wood', paint:'#b98856' },
+  { shape:'sign', hits:2, width:13, depth:14, height:60, material:'tin', paint:'#e8ab66' },
+  { shape:'hydrant', hits:2, width:12, depth:12, height:39, material:'tin', paint:'#d96b5e' },
+  { shape:'shed', hits:2, width:32, depth:25, height:68, material:'wood', paint:'#69a1a1' }
+];
+const KIT_COATS = [
+  { name:'薄荷', coat:'#67c8af', trim:'#f8edc4', ear:'#ef8db0', shape:'lop' },
+  { name:'南瓜', coat:'#e69b56', trim:'#614751', ear:'#ffcf82', shape:'square' },
+  { name:'蓝莓', coat:'#8977bf', trim:'#c6dafa', ear:'#f39cc4', shape:'tall' },
+  { name:'莓果', coat:'#ed87a8', trim:'#984f66', ear:'#ffd8b2', shape:'fan' },
+  { name:'柠檬', coat:'#e8c15d', trim:'#507687', ear:'#fc9473', shape:'round' },
+  { name:'夜斑', coat:'#535d7c', trim:'#ede4d5', ear:'#9c86bb', shape:'split' },
+  { name:'冰糕', coat:'#85bee6', trim:'#da73a0', ear:'#f8d593', shape:'lop' },
+  { name:'枫叶', coat:'#ba6b52', trim:'#d5e0be', ear:'#ffd3a1', shape:'square' }
+];
+const rangedTypes = new Set([7,8]);
+const cages = new Map(), cageHistory = new Map(), encounterSites = new Map();
+const marbles = new Map(), looseDebris = [], kits = [], shots = [];
+const moment = { age:0, cooldown:0, strength:0, kind:'' };
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let encounterRow=null, rangedSpawnDelay=0, nextRangedType=7;
+
+function resetEncounters(){
+  cages.clear();cageHistory.clear();encounterSites.clear();marbles.clear();
+  looseDebris.length=kits.length=shots.length=0;
+  Object.assign(moment,{age:0,cooldown:0,strength:0,kind:''});
+  encounterRow=null;rangedSpawnDelay=0;nextRangedType=7;
+}
+function highlightMoment(kind){
+  if(state!=='play' || reducedMotion.matches || moment.cooldown>0 || grabN>=mobMax()*.72)return false;
+  Object.assign(moment,{age:0,cooldown:20,kind});
+  return true;
+}
+function advanceMoment(dt){
+  moment.cooldown=Math.max(0,moment.cooldown-dt);
+  if(!moment.kind || state!=='play' || reducedMotion.matches){
+    moment.kind='';moment.strength=0;return;
+  }
+  moment.age+=dt;
+  if(moment.age>=MOMENT_DURATION){moment.kind='';moment.strength=0;return;}
+  moment.strength=sstep(0,.17,moment.age)*(1-sstep(.32,MOMENT_DURATION,moment.age));
+}
+function takeRabbitHit(points, message){
+  if(!vulnerable() || rabbit.hitGuard>0 || rabbit.hp<=0)return false;
+  rabbit.hitGuard=.8;
+  rabbit.hp=Math.max(0,rabbit.hp-points);
+  interruptCombo();
+  addText(message || '−'+points,rabbit.x,rabbit.y,106,'#ff9281',1.08);
+  if(!rabbit.hp)failRun('兔子的体力用完了');
+  return true;
+}
+function setRage(){
+  if(rabbit.rage>0){
+    rabbit.rage=Math.max(rabbit.rage,RAGE_DURATION);
+    return;
+  }
+  rabbit.rage=RAGE_DURATION;
+  repelGrabbers();
+  RUN.grace=Math.max(RUN.grace,.85);
+  showToast('巨兔狂暴');
+  addText('变大啦！',rabbit.x,rabbit.y,132,'#ffd578',1.38);
+  addPart('ring',rabbit.x,rabbit.y,2,0,0,0,.46,'#ffb673',98);
+  sfx.rage();
+  highlightMoment('rage');
+}
+function tickRabbitVitals(dt){
+  rabbit.hitGuard=Math.max(0,rabbit.hitGuard-dt);
+  rabbit.rage=Math.max(0,rabbit.rage-dt);
+  rabbit.shoveCD=Math.max(0,rabbit.shoveCD-dt);
+  rabbit.size+=((rabbit.rage>0?1.56:1)-rabbit.size)*(1-Math.exp(-dt*9));
+  if(Math.abs(rabbit.size-1)<.001 && rabbit.rage<=0)rabbit.size=1;
+}
+
+function dropStreetItem(kind,x,y,z=18){
+  const item=Street.free(x,y,9);
+  if(pickups.length>=96){
+    const old=pickups.findIndex(p=>!p.kind || p.kind==='coin');
+    if(old>=0)pickups.splice(old,1);
+    else pickups.shift();
+  }
+  pickups.push({...item,kind,z,vx:0,vy:0,vz:130,val:0,t:0,ph:hashN(x,y)*TAU});
+}
+function collectStreetItem(item){
+  if(item.kind==='rage')setRage();
+  else if(item.kind==='laser')startEyeLaser();
+  else if(item.kind==='heal'){
+    const before=rabbit.hp;
+    rabbit.hp=Math.min(RABBIT_HP,before+30);
+    sfx.rescue();
+    addText('体力 +'+(rabbit.hp-before),rabbit.x,rabbit.y,102,'#b6f3ca',1.06);
+  }else{
+    RUN.coins+=item.val;
+    sfx.coin();
+    addText('+'+item.val,rabbit.x,rabbit.y,74,item.kind==='coin'?'#ffe092':'#ffb347',.9);
+    scoreDirty=true;
+  }
+}
+
+function encounterSite(key,x,y,radius){
+  const stored=encounterSites.get(key);
+  if(stored)return stored;
+  const best=Street.free(x,y,radius);
+  for(const shift of [0,31,-31,63,-63]){
+    const candidate=Street.free(x,y+shift,radius);
+    let room=true;
+    for(const prop of streetProps.values()){
+      if(prop.flight)continue;
+      if(Math.abs(prop.x-candidate.x)<prop.rx+radius+8 && Math.abs(prop.y-candidate.y)<prop.ry+radius+8){room=false;break;}
+    }
+    if(room){Object.assign(best,candidate);break;}
+  }
+  encounterSites.set(key,best);
+  return best;
+}
+function syncEncounters(row){
+  if(encounterRow===row)return;
+  encounterRow=row;
+  for(const [key,cage] of cages)if(Math.abs(cage.row-row)>1)cages.delete(key);
+  for(const [key,marble] of marbles)if(Math.abs(marble.row-row)>1)marbles.delete(key);
+  for(let r=row-1;r<=row+1;r++){
+    for(let slot=0;slot<2;slot++){
+      const key='cage/'+r+'/'+slot;
+      if(cages.has(key))continue;
+      const style=CAGE_STYLES[((r*2+slot+TM*2)%4+4)%4];
+      const y=r*Street.period+(slot?361:139);
+      const lane=Street.road(y), side=slot?1:-1;
+      const site=encounterSite(key,lane.center+side*(lane.half-36),y,29);
+      const variety=((r*2+slot+TM*3)%KIT_COATS.length+KIT_COATS.length)%KIT_COATS.length;
+      const hp=cageHistory.get(key)??style.hits;
+      const cage={key,row:r,style,variety,side,x:site.x,y:site.y,hp,cd:0,mark:0,swing:hp?0:1,guard:null,guardWait:0};
+      if(style.kind==='plate'){
+        cage.plate=Street.free(site.x-side*54,site.y-62,18);
+        cage.press=0;
+      }
+      if(style.kind==='ram' && hp){
+        let home=Street.free(site.x,site.y-108,15);
+        if(Street.firstWall(home,site,12))home=Street.free(site.x-side*91,site.y,15);
+        marbles.set(key,{...home,homeX:home.x,homeY:home.y,row:r,vx:0,vy:0,spin:0,travel:0,cage});
+      }
+      cages.set(key,cage);
+    }
+    for(let slot=0;slot<3;slot++){
+      const key='fixture/'+r+'/'+slot;
+      if(streetProps.has(key) || propDamage.get(key)===0)continue;
+      const y=r*Street.period+[45,272,469][slot], lane=Street.road(y), side=slot===1?-1:1;
+      const def=EXTRA_PROPS[slot===2?3:((r+slot+TM)%3+3)%3];
+      const site=encounterSite(key,lane.center+side*(lane.half-(slot===2?33:24)),y,Math.max(def.width,def.depth)+3);
+      streetProps.set(key,{key,row:r,kind:def.shape,def,x:site.x,y:site.y,hp:propDamage.get(key)??def.hits,
+        rx:def.width,ry:def.depth,angle:side>0?0:Math.PI,shake:0,contact:false,clearTime:1,cd:0,flight:0,
+        z:0,vz:0,vx:0,vy:0,tilt:0,special:true,
+        reward:slot===2?(r%3===0?'rage':r%3===1?'heal':null):slot===1 && r%3===0?'laser':null});
+    }
+  }
+}
+function localRangedType(near,type){
+  if(near || rangedSpawnDelay>0 || state!=='play' || type!==0 || RUN.t<(RUN.lv?28:19))return type;
+  let count=0;
+  for(const p of people)if(rangedTypes.has(p.type) && p.st===0)count++;
+  if(count>=3)return type;
+  const selected=nextRangedType;
+  nextRangedType=selected===7?8:7;
+  rangedSpawnDelay=12;
+  return selected;
+}
+function updateCageGuard(cage,dt,distance2){
+  if(cage.style.kind!=='lure'||distance2>315*315)return;
+  if(cage.guard && cage.guard.st===0 && people.includes(cage.guard))return;
+  cage.guardWait-=dt;
+  if(cage.guardWait>0 || people.length>=100)return;
+  for(const p of people){
+    if(p.type===8 && p.st===0 && Math.hypot(p.x-cage.x,p.y-cage.y)<170){cage.guard=p;cage.guardWait=12;return;}
+  }
+  const site=Street.free(cage.x,cage.y+137,17);
+  const guard=newPerson(site.x,site.y,8);
+  guard.skillT=.65;
+  cage.guard=guard;cage.guardWait=13;people.push(guard);
+}
+function unlockCage(cage){
+  cage.hp=0;
+  cageHistory.set(cage.key,0);
+  cage.swing=0;
+  stars(cage.x,cage.y,30,7);
+  dust(cage.x,cage.y,5,3);
+  sfx.rescue();
+  const joins=kits.filter(k=>k.mode==='follow').length<3 && Math.random()<.64;
+  const direction=cage.side<0?1:-1;
+  if(kits.length>=9)kits.shift();
+  kits.push({x:cage.x,y:cage.y,z:0,yaw:direction*Math.PI/2,variety:cage.variety,phase:0,
+    mode:joins?'follow':'escape',time:joins?7.5:2.7,hit:0,direction,route:null,pathT:0});
+  addText(joins?'小兔支援！':'小兔自由了！',cage.x,cage.y,cage.style.height+24,'#c7f7d5',1.08);
+  if(cage.style.kind!=='wood'){
+    const gift=cage.style.kind==='ram'?'rage':rabbit.hp<75?'heal':'coin';
+    if(gift==='coin'){
+      const site=Street.free(cage.x+direction*26,cage.y,9);
+      pickups.push({...site,kind:'coin',golden:true,z:14,vx:0,vy:0,vz:155,t:0,val:3,ph:1});
+    }else dropStreetItem(gift,cage.x+direction*26,cage.y);
+    highlightMoment('rescue');
+  }
+}
+function hitCage(cage,source){
+  if(cage.hp<=0 || cage.cd>0)return false;
+  const kind=cage.style.kind;
+  if(kind==='wood' || kind==='lure' && source==='foam' || kind==='ram' && source==='impact' || kind==='plate' && source==='plate'){
+    cage.cd=.28;
+    cage.hp--;
+    if(!cage.hp)unlockCage(cage);
+    else{
+      cageHistory.set(cage.key,cage.hp);
+      cage.mark=.32;
+      sfx.prop('wood',false);
+      addText('门闩松了',cage.x,cage.y,cage.style.height+12,'#fff1c8',.92);
+    }
+    return true;
+  }
+  cage.cd=.38;cage.mark=.31;
+  sfx.shield();
+  if(source==='ear')addText(cage.style.tip,cage.x,cage.y,cage.style.height+19,'#ffe4be',.86);
+  return false;
+}
+function segmentContact(ax,ay,bx,by,x,y,radius){
+  const dx=bx-ax,dy=by-ay, ox=x-ax,oy=y-ay, len2=dx*dx+dy*dy;
+  if(len2<.00001)return ox*ox+oy*oy<=radius*radius?0:Infinity;
+  const ahead=(ox*dx+oy*dy)/len2;
+  const perpendicular=ox*ox+oy*oy-ahead*ahead*len2;
+  if(perpendicular>radius*radius)return Infinity;
+  const half=Math.sqrt(Math.max(0,radius*radius-perpendicular)/len2);
+  return ahead+half>=0 && ahead-half<=1 ? Math.max(0,ahead-half) : Infinity;
+}
+function earTouches(x,y,radius,height){
+  for(const ear of ears)for(let i=3;i<EN;i++){
+    const q=ear.pts[i];
+    if(q.sp>=150 && q.h<=height && segmentContact(q.px,q.py,q.x,q.y,x,y,radius)<Infinity)return true;
+  }
+  return false;
+}
+function slapEncounters(){
+  for(const cage of cages.values()){
+    if(!cage.hp || cage.cd>0 || Math.abs(cage.x-rabbit.x)>235 || Math.abs(cage.y-rabbit.y)>235)continue;
+    if(earTouches(cage.x,cage.y,36,cage.style.height+28) && !Street.firstWall(rabbit,cage,0))hitCage(cage,'ear');
+  }
+}
+function strikeEnvironment(x,y,radius,power){
+  if(state!=='play')return;
+  const range=radius*radius, origin={x,y};
+  for(const p of streetProps.values()){
+    if(p.flight || p.cd>0)continue;
+    const dx=p.x-x,dy=p.y-y,d2=dx*dx+dy*dy;
+    if(d2>range || Street.firstWall(origin,p,0))continue;
+    const d=Math.sqrt(d2)||1;
+    damageStreetProp(p,dx/d,dy/d,power);
+  }
+  for(const cage of cages.values()){
+    const dx=cage.x-x,dy=cage.y-y;
+    if(cage.hp>0 && dx*dx+dy*dy<range && !Street.firstWall(origin,cage,0))hitCage(cage,'ear');
+  }
+  for(const ball of marbles.values()){
+    const dx=ball.x-x,dy=ball.y-y,d=Math.hypot(dx,dy);
+    if(d<radius && !Street.firstWall(origin,ball,0))pushMarble(ball,d?dx/d:0,d?dy/d:1,395);
+  }
+}
+
+function throwStreetShot(p,attack,heavy=false){
+  if(shots.length>=18)return;
+  const net=attack.kind==='net', speed=net?255:heavy?285:440;
+  shots.push({kind:attack.kind,x:p.x+attack.ux*13,y:p.y+attack.uy*13,z:net?42:36,
+    vx:attack.ux*speed,vy:attack.uy*speed,owner:p,friendly:false,heavy,age:0,life:heavy?1.65:net?1.45:1.3});
+  sfx.toss(net);
+}
+function reflectStreetShot(shot){
+  let target=shot.owner;
+  if(!target || target.st!==0 && target.st!==3 || Street.firstWall(shot,target,3))target=null;
+  const dx=target?target.x-shot.x:-shot.vx,dy=target?target.y-shot.y:-shot.vy;
+  const distance=Math.hypot(dx,dy)||1, speed=shot.kind==='net'?345:540;
+  shot.vx=dx/distance*speed;shot.vy=dy/distance*speed;
+  shot.friendly=true;shot.age=0;shot.life=1.25;
+  sfx.reflect();
+  addText(shot.kind==='net'?'反兜！':'反弹！',shot.x,shot.y,shot.z+24,'#abf4ea',1.02);
+  stars(shot.x,shot.y,shot.z,4);
+}
+function shotCollision(shot,x,y,endX,endY,wall){
+  const foam=shot.kind==='foam';
+  let first=wall,cage=null,enemy=null,vehicle=null;
+  if(foam){
+    for(const candidate of cages.values()){
+      if(!candidate.hp || candidate.style.kind!=='lure')continue;
+      const t=segmentContact(x,y,endX,endY,candidate.x,candidate.y,27);
+      if(t<first){first=t;cage=candidate;}
+    }
+  }
+  if(shot.friendly){
+    for(const p of people){
+      if((p.st!==0 && p.st!==3) || p.hitCD>0)continue;
+      const t=segmentContact(x,y,endX,endY,p.x,p.y,foam?15*p.sc:26);
+      if(t<first){first=t;enemy=p;cage=null;}
+    }
+    if(foam)for(const v of vehicles){
+      if(v.st!==0 || v.cd>0)continue;
+      const t=segmentContact(x,y,endX,endY,v.x,v.y,v.width+4);
+      if(t<first){first=t;vehicle=v;enemy=cage=null;}
+    }
+    if(vehicle){
+      const d=Math.hypot(shot.vx,shot.vy)||1;
+      hitVehicle(vehicle,shot.vx/d,shot.vy/d,shot.heavy?2:1);
+      return 'done';
+    }
+    if(enemy){
+      const d=Math.hypot(shot.vx,shot.vy)||1;
+      const durable=enemy.hp>1;
+      knockOut(enemy,shot.vx/d,shot.vy/d,foam?660:380,false,true);
+      if(!foam && durable && enemy.st===0){enemy.tangled=2;enemy.attack=null;enemy.skillT=Math.max(enemy.skillT,2);}
+      return 'done';
+    }
+  }else{
+    const defense=(rabbit.spin>0 || SK.shield>0)?(rabbit.spin>0?85:52)*rabbit.size:0;
+    const distance=defense|| (foam?24:34)*rabbit.size;
+    const t=segmentContact(x,y,endX,endY,rabbit.x,rabbit.y,distance);
+    if(t<first && (defense || SK.dash>0 || vulnerable())){
+      shot.x=x+(endX-x)*t;shot.y=y+(endY-y)*t;
+      if(defense){reflectStreetShot(shot);return 'turn';}
+      if(SK.dash>0){sfx.reflect();stars(shot.x,shot.y,shot.z,3);return 'done';}
+      if(takeRabbitHit(shot.heavy?23:foam?14:9,foam?null:'被网住！') && !foam)RUN.netSnare=1.65;
+      return 'done';
+    }
+    const nearX=x+(endX-x)*Math.min(1,wall),nearY=y+(endY-y)*Math.min(1,wall);
+    if(Math.hypot(rabbit.x-nearX,rabbit.y-nearY)<185 && rabbit.earUp<=.5 && earTouches(nearX,nearY,20,shot.z+33)){
+      shot.x=nearX;shot.y=nearY;
+      reflectStreetShot(shot);return 'turn';
+    }
+  }
+  if(cage){hitCage(cage,'foam');return 'done';}
+  return wall<1?'wall':'go';
+}
+const shotStart={x:0,y:0},shotEnd={x:0,y:0};
+function tickStreetShots(dt){
+  for(let i=shots.length-1;i>=0;i--){
+    const shot=shots[i];shot.age+=dt;
+    if(shot.age>=shot.life){shots.splice(i,1);continue;}
+    const x=shot.x,y=shot.y,endX=x+shot.vx*dt,endY=y+shot.vy*dt;
+    shotStart.x=x;shotStart.y=y;shotEnd.x=endX;shotEnd.y=endY;
+    const wall=Street.clipEar(shotStart,shotEnd,3);
+    const result=shotCollision(shot,x,y,endX,endY,wall);
+    if(result==='turn')continue;
+    if(result==='go'){shot.x=endX;shot.y=endY;continue;}
+    if(result==='wall')dust(x+(endX-x)*wall,y+(endY-y)*wall,shot.z,2);
+    shots.splice(i,1);
+    if(state!=='play')return;
+  }
+}
+function pushMarble(ball,ux,uy,speed){
+  ball.vx=ux*speed;ball.vy=uy*speed;ball.travel=0;
+}
+function impactCages(x,y,body,speed){
+  if(speed<100 || body.z>78)return false;
+  for(const cage of cages.values()){
+    if(cage.style.kind==='ram' && cage.hp>0 &&
+        segmentContact(x,y,body.x,body.y,cage.x,cage.y,35)<Infinity &&
+        !Street.firstWall(body,cage,0))return hitCage(cage,'impact');
+  }
+  return false;
+}
+function tickMarbles(dt){
+  for(const ball of marbles.values()){
+    const dx=ball.x-rabbit.x,dy=ball.y-rabbit.y,d=Math.hypot(dx,dy), contact=34*rabbit.size;
+    const velocity=Math.hypot(ball.vx,ball.vy);
+    if(d<contact && d>.1 && velocity<155 && !Street.firstWall(rabbit,ball,0)){
+      const drive=(rabbit.vx*dx+rabbit.vy*dy)/d;
+      if(drive>24)pushMarble(ball,dx/d,dy/d,Math.max(180,drive*1.9));
+    }
+    if(rabbit.earUp<=.5 && velocity<140 && d<165 && d>.1 && earTouches(ball.x,ball.y,20,58)){
+      pushMarble(ball,dx/d,dy/d,365);sfx.prop('wood',true);
+    }
+    if(velocity>.6){
+      const x=ball.x,y=ball.y;
+      const wall=Street.move(ball,ball.vx*dt,ball.vy*dt,13);
+      const friction=Math.exp(-dt*1.65);
+      ball.vx*=wall.nx?-.54:friction;ball.vy*=wall.ny?-.54:friction;
+      ball.spin+=velocity*dt*.08;
+      if(impactCages(x,y,ball,velocity)){ball.vx*=.31;ball.vy*=.31;}
+      if(velocity>160){
+        for(const prop of streetProps.values()){
+          if(prop.flight || prop.cd>0 || Math.abs(prop.x-ball.x)>70 || Math.abs(prop.y-ball.y)>75)continue;
+          if(segmentContact(x,y,ball.x,ball.y,prop.x,prop.y,prop.rx+12)<Infinity){
+            damageStreetProp(prop,ball.vx/(velocity||1),ball.vy/(velocity||1),velocity*1.45);
+            ball.vx*=.68;ball.vy*=.68;
+            break;
+          }
+        }
+      }
+    }
+    if(!ball.cage.hp)continue;
+    if(Math.hypot(ball.x-ball.homeX,ball.y-ball.homeY)>58 && velocity<22)ball.travel+=dt;
+    if(ball.travel>5){
+      ball.x=ball.homeX;ball.y=ball.homeY;pushMarble(ball,0,0,0);
+    }
+  }
+}
+function tickKits(dt){
+  for(let i=kits.length-1;i>=0;i--){
+    const k=kits[i];
+    k.time-=dt;k.phase+=dt*12;k.hit=Math.max(0,k.hit-dt);
+    if(k.time<=0){
+      if(k.mode==='escape'){kits.splice(i,1);continue;}
+      k.mode='escape';k.time=2.7;k.route=null;k.pathT=0;
+    }
+    let target;
+    if(k.mode==='follow'){
+      let best=178*178, foe=null;
+      for(const p of people){
+        if((p.st!==0 && p.st!==3) || p.hitCD>0)continue;
+        const d2=(p.x-k.x)**2+(p.y-k.y)**2;
+        if(d2<best && !Street.firstWall(k,p,5)){best=d2;foe=p;}
+      }
+      target=foe||rabbit;
+      if(foe && best<34*34 && k.hit<=0){
+        const dx=foe.x-k.x,dy=foe.y-k.y,d=Math.hypot(dx,dy)||1;
+        knockOut(foe,dx/d,dy/d,370,false,true);
+        k.hit=.93;addText('帮你拍！',k.x,k.y,42,'#bef0cc',.73);
+      }
+    }else{
+      target={x:rabbit.x+k.direction*310,y:rabbit.y+(k.variety%2?165:-195)};
+    }
+    const dx=target.x-k.x,dy=target.y-k.y,d=Math.hypot(dx,dy);
+    if(k.mode==='escape' || d>40){
+      k.pathT-=dt;
+      if(k.pathT<=0 || !k.route){k.route=Street.next(k,target,11);k.pathT=.24;}
+      const routeX=k.route.x-k.x,routeY=k.route.y-k.y,dis=Math.hypot(routeX,routeY)||1;
+      const speed=k.mode==='follow'?Math.min(252,110+d*.45):215;
+      Street.move(k,routeX/dis*speed*dt,routeY/dis*speed*dt,11);
+      k.yaw=Math.atan2(routeX,routeY);
+      k.z=Math.abs(Math.sin(k.phase))*11;
+    }else k.z*=1-Math.min(1,dt*9);
+  }
+}
+function scatterStreetDebris(p,count){
+  while(looseDebris.length+count>35)looseDebris.shift();
+  for(let i=0;i<count;i++){
+    const angle=i*2.4+p.angle,reach=13+i*4, piece=Street.free(p.x+Math.cos(angle)*reach,p.y+Math.sin(angle)*reach,4);
+    looseDebris.push({...piece,dx:Math.cos(angle)*42,dy:Math.sin(angle)*42,height:7+i*2,angle,
+      gold:p.def.material==='tin',color:p.def.paint,t:0,life:14,scale:3+i%3});
+  }
+}
+function tickEncounters(dt){
+  rangedSpawnDelay=Math.max(0,rangedSpawnDelay-dt);
+  RUN.netSnare=Math.max(0,RUN.netSnare-dt);
+  for(let i=looseDebris.length-1;i>=0;i--){
+    const piece=looseDebris[i];piece.t+=dt;
+    if(piece.t>=piece.life)looseDebris.splice(i,1);
+  }
+  for(const cage of cages.values()){
+    cage.cd=Math.max(0,cage.cd-dt);cage.mark=Math.max(0,cage.mark-dt);
+    if(!cage.hp){cage.swing=Math.min(1,cage.swing+dt*4);continue;}
+    const distance2=(rabbit.x-cage.x)**2+(rabbit.y-cage.y)**2;
+    updateCageGuard(cage,dt,distance2);
+    if(!cage.plate || distance2>225*225)continue;
+    const plate=cage.plate;
+    let pressed=Math.hypot(rabbit.x-plate.x,rabbit.y-plate.y)<27;
+    if(!pressed)for(const ball of marbles.values())if(Math.hypot(ball.x-plate.x,ball.y-plate.y)<25){pressed=true;break;}
+    cage.press=pressed?cage.press+dt:Math.max(0,cage.press-dt*2.4);
+    if(cage.press>.43)hitCage(cage,'plate');
+  }
+  tickMarbles(dt);tickStreetShots(dt);
+  if(state==='play')tickKits(dt);
+}
