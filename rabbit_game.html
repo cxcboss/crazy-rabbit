@@ -1868,7 +1868,7 @@ function spawnBoss() {
   p.hp=p.hp0=RUN.lv?RUN.lv.boss:12+Math.round(4*runPressure().health)+RUN.bossCount*4;
   if(!RUN.lv) p.sp=Math.max(72,p.sp*2);
   p.val=10; RUN.boss=p; RUN.bossMax=p.hp; RUN.bossSpawned=true; RUN.bossDead=false; p.bossNumber=++RUN.bossCount;
-  people.push(p); addText('Boss 登场！', p.x, p.y, 150, '#ff6a5d', 1.4); sfx.boom(); shake = 0.6;
+  people.push(p); sfx.boom(); shake = 0.6;
   waveBanner('Boss 登场！',MAPS[RUN.map].boss);
 }
 
@@ -4151,15 +4151,33 @@ function paintLabel(text,color,x,y,size){
   const width=sprite.width*scale,height=sprite.height*scale;
   ctx.drawImage(sprite,x-width*.5,y-height*.5,width,height);
 }
+const floatTextBounds=new Float32Array(7*4);
 function drawTexts() {
   if(!texts.length)return;
-  for (const t of texts) {
+  let used=0;
+  // Keep the latest action at its anchor; stack overlapping older messages around it.
+  for (let i=texts.length-1;i>=0;i--) {
+    const t=texts[i];
     const a = P(t.x, t.y, t.z), f = t.t / t.life;
     const pop = f < 0.15 ? 0.5 + f / 0.15 * 0.7 : f < 0.3 ? 1.2 - (f - 0.15) / 0.15 * 0.2 : 1;
-    const sz=24*t.size*pop,margin=(t.s.length+2)*sz;
-    if(a.y < -2*sz || a.y>h+2*sz || a.x < -margin || a.x>w+margin)continue;
+    const sz=24*t.size*pop;
+    if(a.y < -2*sz || a.y>h+2*sz || a.x < -sz || a.x>w+sz)continue;
+    const sprite=labelSprite(t.s,t.col), width=sprite.width*sz/LABEL_SIZE;
+    const halfWidth=Math.min(w*.5,(width-sz*.52)*.5+3), halfHeight=sz*.55+2;
+    const x=clamp(a.x,halfWidth,w-halfWidth);
+    const left=x-halfWidth,right=x+halfWidth, stackUp=a.y>Math.min(172,h*.32);
+    let y=clamp(a.y,halfHeight,h-halfHeight);
+    for(let slot=0;slot<used;slot+=4){
+      const top=floatTextBounds[slot+2],bottom=floatTextBounds[slot+3];
+      if(right<=floatTextBounds[slot] || left>=floatTextBounds[slot+1] || y+halfHeight<=top || y-halfHeight>=bottom)continue;
+      y=stackUp?top-halfHeight-3:bottom+halfHeight+3;
+      slot=-4;
+    }
+    if(y<halfHeight || y>h-halfHeight)continue;
+    floatTextBounds[used++]=left;floatTextBounds[used++]=right;
+    floatTextBounds[used++]=y-halfHeight;floatTextBounds[used++]=y+halfHeight;
     ctx.globalAlpha = f > 0.7 ? 1 - (f - 0.7) / 0.3 : 1;
-    paintLabel(t.s,t.col,a.x,a.y,sz);
+    ctx.drawImage(sprite,x-width*.5,y-sz,width,2*sz);
   }
   ctx.globalAlpha = 1;
 }

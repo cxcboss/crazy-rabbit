@@ -230,6 +230,8 @@ test('trial menu, four cage routes, counterattacks, timed powers and vehicles', 
       spawnBoss(); updateHud();
       require(!bossEl.classList.contains('hidden') && bossEl.querySelector('strong').textContent === MAPS[0].boss &&
         bossEl.getAttribute('aria-valuenow') === String(RUN.boss.hp) && /Boss 登场/.test($('wave').textContent), 'Boss 出场提示和具名血条');
+      const bossFill = bossEl.querySelector('i').getBoundingClientRect();
+      require(bossFill.width > 0 && bossFill.height > 0, 'Boss 血条除了数字外也绘制可见色条');
       const boss = RUN.boss;
       boss.hp = 1;
       moment.cooldown = 0;
@@ -247,6 +249,14 @@ test('trial menu, four cage routes, counterattacks, timed powers and vehicles', 
       require(SK.h > 105, '兔子跳达到 108 单位高度');
       step(tickSpecial, JUMP_DURATION / 2 + .06);
       require(SK.h === 0 && SK.q <= 0, '兔子跳落地后状态归零');
+      texts.length = 0;
+      addText('三连拍！', rabbit.x, rabbit.y, 100, '#fff3a3', 1.2);
+      addText('激光眼！', rabbit.x, rabbit.y, 100, '#ffc1df', 1.2);
+      for (const text of texts) text.t = .24;
+      floatTextBounds.fill(0);
+      updateCamera(); drawTexts();
+      require(floatTextBounds[7] > floatTextBounds[6] &&
+        (floatTextBounds[7] < floatTextBounds[2] || floatTextBounds[6] > floatTextBounds[3]), '同位置的连击与道具提示错开，不叠字');
       require(gl.getError() === 0, 'WebGL 无错误');
       return out;
     });
