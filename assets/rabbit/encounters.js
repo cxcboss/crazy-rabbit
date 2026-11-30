@@ -4,16 +4,16 @@ const RABBIT_HP = 100;
 const RAGE_DURATION = 7;
 const MOMENT_DURATION = 1.14;
 const CAGE_STYLES = [
-  { kind:'wood', color:'#e9b266', height:57, halfWidth:25 },
-  { kind:'iron', color:'#c393ee', height:66, halfWidth:25 },
-  { kind:'mint', color:'#6dd8c2', height:60, halfWidth:25 },
-  { kind:'heavy', color:'#f58e72', height:70, halfWidth:28 }
+  { kind:'wood', color:'#e9b266', height:57, halfWidth:39 },
+  { kind:'iron', color:'#c393ee', height:66, halfWidth:39 },
+  { kind:'mint', color:'#6dd8c2', height:60, halfWidth:39 },
+  { kind:'heavy', color:'#f58e72', height:70, halfWidth:41 }
 ];
 const EXTRA_PROPS = [
   { shape:'crate', hits:2, width:21, depth:19, height:36, material:'wood', paint:'#b98856' },
   { shape:'sign', hits:2, width:13, depth:14, height:60, material:'tin', paint:'#e8ab66' },
   { shape:'hydrant', hits:2, width:12, depth:12, height:39, material:'tin', paint:'#d96b5e' },
-  { shape:'shed', hits:2, width:32, depth:25, height:68, material:'wood', paint:'#69a1a1' }
+  { shape:'shed', hits:5, width:32, depth:25, height:68, material:'wood', paint:'#69a1a1' }
 ];
 const KIT_COATS = [
   { name:'薄荷', coat:'#67c8af', trim:'#f8edc4', ear:'#ef8db0', shape:'lop' },
@@ -30,7 +30,7 @@ const cages = new Map(), cageHistory = new Map(), encounterSites = new Map();
 const cageColliders = [];
 const CAGE_REACH = 124;
 const marbles = new Map(), looseDebris = [], kits = [], shots = [];
-const moment = { age:0, cooldown:0, strength:0, kind:'', azimuth:0, rescueSeen:false };
+const moment = { rescueX:0,rescueY:0,age:0, cooldown:0, strength:0, kind:'', azimuth:0, rescueSeen:false };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let encounterRow=null, rangedSpawnDelay=0, nextRangedType=7;
 
@@ -38,14 +38,14 @@ function resetEncounters(){
   cages.clear();cageHistory.clear();encounterSites.clear();marbles.clear();
   cageColliders.length=0;
   looseDebris.length=kits.length=shots.length=0;
-  Object.assign(moment,{age:0,cooldown:0,strength:0,kind:'',azimuth:0,rescueSeen:false});
+  Object.assign(moment,{rescueX:0,rescueY:0,age:0,cooldown:0,strength:0,kind:'',azimuth:0,rescueSeen:false});
   encounterRow=null;rangedSpawnDelay=0;nextRangedType=7;
 }
 function highlightMoment(kind){
   if(state!=='play' || reducedMotion.matches || moment.cooldown>0 || grabN>=mobMax()*.72)return false;
   if(kind==='rescue' && moment.rescueSeen)return false;
   if(kind==='rescue')moment.rescueSeen=true;
-  Object.assign(moment,{age:0,cooldown:24,kind,azimuth:chooseMomentAngle()});
+  Object.assign(moment,{rescueX:0,rescueY:0,age:0,cooldown:24,kind,azimuth:chooseMomentAngle()});
   return true;
 }
 function advanceMoment(dt){
@@ -110,16 +110,49 @@ function collectStreetItem(item){
   }
 }
 
-function encounterSite(key,x,y,radius){
+const roadsideTypes={
+  lamp:{hits:3,width:7,depth:8,height:98,material:'tin',paint:'#6b8588'},
+  signpost:{hits:3,width:12,depth:15,height:99,material:'tin',paint:'#a580b2'},
+  bollard:{hits:2,width:6,depth:6,height:25,material:'tin',paint:'#7385a0'},
+  mat:{hits:1,width:13,depth:21,height:5,material:'cloth',paint:'#e3ac74'},
+  board:{hits:2,width:8,depth:7,height:71,material:'wood',paint:'#ebae76'},
+  snowman:{hits:2,width:13,depth:12,height:55,material:'cloth',paint:'#e0ecf1'}
+};
+function syncRoadsideObjects(row){
+  const first=Math.ceil(((row-2)*Street.period-95)/190),last=Math.floor(((row+3)*Street.period-96)/190);
+  for(let j=first;j<=last;j++)for(const side of [-1,1]){
+    const key='roadside/'+j+'/'+side;
+    if(streetProps.has(key) || propDamage.get(key)===0)continue;
+    const y=j*190+95;
+    if(Math.abs(y-Math.round(y/Street.period)*Street.period)<95)continue;
+    const roll=hashN(j*2.3,side*5.7);
+    let kind=null;
+    if(TM===0 && roll>=.5 && roll<.72)kind='lamp';
+    if(TM===1 && roll<.82)kind=roll<.4?'lamp':roll<.68?'signpost':'bollard';
+    if(TM===2 && roll<.82)kind=roll>=.36 && roll<.70?'mat':'board';
+    if(TM===3 && roll<.8)kind=roll>=.42 && roll<.66?'snowman':'lamp';
+    if(!kind)continue;
+    const road=Street.road(y),def=roadsideTypes[kind];
+    const x=roll>.55?side*(Street.edge-28):road.center+side*(road.half+6);
+    const site=Street.free(x,y,Math.max(def.width,def.depth)+1);
+    streetProps.set(key,{key,row:Math.floor(y/Street.period),kind,def,...site,roadside:true,
+      rx:def.width,ry:def.depth,hp:propDamage.get(key)??def.hits,angle:side>0?Math.PI:0,
+      tint:hashN(j*3.7,side*1.3),shake:0,contact:false,clearTime:1,cd:0,flight:0,z:0,vz:0,vx:0,vy:0,tilt:0});
+  }
+}
+function encounterSite(key,x,y,radius,clearFront=false){
   const stored=encounterSites.get(key);
   if(stored)return stored;
   const best=Street.free(x,y,radius);
-  for(const shift of [0,31,-31,63,-63]){
+  for(const shift of (clearFront?[0,31,-31,63,-63,90,-90]:[0,31,-31,63,-63])){
     const candidate=Street.free(x,y+shift,radius);
+    if(clearFront && key==='cage/0/0' && candidate.y<130)continue;
     let room=true;
     for(const prop of streetProps.values()){
       if(prop.flight)continue;
-      if(Math.abs(prop.x-candidate.x)<prop.rx+radius+8 && Math.abs(prop.y-candidate.y)<prop.ry+radius+8){room=false;break;}
+      const dx=Math.abs(prop.x-candidate.x),dy=prop.y-candidate.y;
+      // Reserve a short landing strip on the camera-facing side of the door.
+      if(dx<prop.rx+radius+8 && dy<prop.ry+radius+8 && dy>-(prop.ry+radius+(clearFront?49:8))){room=false;break;}
     }
     if(room){Object.assign(best,candidate);break;}
   }
@@ -136,12 +169,18 @@ function syncEncounters(row){
       const key='cage/'+r+'/'+slot;
       if(cages.has(key))continue;
       const style=CAGE_STYLES[((r*2+slot+TM*2)%4+4)%4];
-      const y=r*Street.period+(slot?384:123);
+      const y=r*Street.period+(slot?384:r===0?172:123);
       const lane=Street.road(y), side=slot?1:-1;
-      const site=encounterSite(key,lane.center+side*(lane.half-49),y,style.halfWidth+9);
+      const site=encounterSite(key,lane.center+side*(lane.half-78),y,style.halfWidth+9,true);
       const variety=((r*2+slot+TM*3)%KIT_COATS.length+KIT_COATS.length)%KIT_COATS.length;
       const hp=cageHistory.get(key)??1;
-      const cage={key,row:r,style,variety,side,x:site.x,y:site.y,hp,mark:0,swing:hp?0:1};
+      const count=(r===0 && slot===0)?3:1+Math.floor(hashN(r+14,slot+TM*5+8)*3);
+      const occupants=Array.from({length:count},(_,i)=>({
+        variety:(variety+i*3)%KIT_COATS.length,
+        offset:(i-(count-1)/2)*(count===3?24:28),
+        depth:i===1 && count===3?9:-4
+      }));
+      const cage={key,row:r,style,variety,occupants,side,x:site.x,y:site.y,hp,mark:0,swing:hp?0:1};
       if(style.kind==='heavy'){
         const home=encounterSite('marble/'+key,site.x-side*18,site.y-121,17);
         marbles.set(key,{...home,row:r,vx:0,vy:0,spin:0});
@@ -184,13 +223,34 @@ function unlockCage(cage){
   stars(cage.x,cage.y,30,7);
   dust(cage.x,cage.y,5,3);
   sfx.rescue();
-  const joins=kits.filter(k=>k.mode==='follow').length<3 && Math.random()<.64;
-  const direction=cage.side<0?1:-1;
-  if(kits.length>=9)kits.shift();
-  kits.push({x:cage.x,y:cage.y,z:0,yaw:direction*Math.PI/2,variety:cage.variety,phase:0,
-    mode:joins?'follow':'escape',time:joins?7.5:2.7,hit:0,direction,route:null,pathT:0});
-  showToast(joins?'小兔来帮忙了！':'小兔得救了！',NOTICE.rescue);
-  highlightMoment('rescue');
+  const direction=-cage.side;
+  let allies=kits.reduce((count,k)=>count+Number(k.mode==='follow'),0), joined=0;
+  for(const [i,occupant] of cage.occupants.entries()){
+    const joins=allies<3 && Math.random()<.64;
+    if(joins){allies++;joined++;}
+    const x=cage.x+occupant.offset,y=cage.y+occupant.depth;
+    const landing=Street.free(x+direction*(9+i*4),cage.y-48-i*4,11);
+    kits.push({x,y,z:8,yaw:Math.PI,variety:occupant.variety,phase:i*2.3,
+      mode:joins?'follow':'escape',time:joins?7.5:3.3,hit:0,direction,route:null,pathT:0,
+      exitAge:-i*.12,originX:x,originY:y,landing,formation:i});
+  }
+  const message=cage.occupants.length===1?(joined?'小兔来帮忙了！':'小兔得救了！'):
+    '救出 '+cage.occupants.length+' 只小兔'+(joined?'，来帮忙啦！':'！');
+  showToast(message,NOTICE.rescue);
+  if(highlightMoment('rescue')){
+    moment.rescueX=cage.x;moment.rescueY=cage.y-30;
+    const dx=rabbit.x-cage.x,dy=rabbit.y-moment.rescueY,length=Math.hypot(dx,dy)||1;
+    let best=-Infinity;
+    for(const turn of [-1.15,-.72,-.35,0,.35,.72,1.15]){
+      const angle=STREET_CAMERA_YAW+turn,s=Math.sin(angle),c=Math.cos(angle);
+      const probe={x:cage.x+s*200,y:moment.rescueY-c*200};
+      const room=Street.clipEar(cage,probe,12);
+      const towardPlayer=(dx*s-dy*c)/length;
+      // Show the pair in profile or put the kits in front of the much taller hero.
+      const score=room*2+1-Math.abs(towardPlayer+.32)-Math.abs(turn)*.06;
+      if(score>best){best=score;moment.azimuth=angle;}
+    }
+  }
   if(cage.style.kind!=='wood'){
     const gift=cage.style.kind==='heavy'?'rage':rabbit.hp<75?'heal':'coin';
     if(gift==='coin'){
@@ -229,6 +289,12 @@ function slapEncounters(){
 function strikeEnvironment(x,y,radius,power){
   if(state!=='play')return;
   const range=radius*radius, origin={x,y};
+  for(let row=Math.floor((y-radius)/Street.period);row<=Math.floor((y+radius)/Street.period);row++){
+    for(const b of Street.buildings(row)){
+      const cx=clamp(x,b.x0,b.x1),cy=clamp(y,b.y0,b.y1);
+      if((cx-x)**2+(cy-y)**2<=range && !Street.firstWall(origin,{x:cx,y:cy},0))strikeFacade(b,cx,cy,30);
+    }
+  }
   for(const p of streetProps.values()){
     if(p.flight || p.cd>0)continue;
     const dx=p.x-x,dy=p.y-y,d2=dx*dx+dy*dy;
@@ -360,6 +426,14 @@ function tickMarbles(dt){
 function tickKits(dt){
   for(let i=kits.length-1;i>=0;i--){
     const k=kits[i];
+    if(k.exitAge<.48){
+      k.exitAge+=dt;
+      const t=clamp(k.exitAge/.48,0,1), eased=sstep(0,1,t);
+      k.x=k.originX+(k.landing.x-k.originX)*eased;
+      k.y=k.originY+(k.landing.y-k.originY)*eased;
+      k.z=8*(1-t)+4*t*(1-t)*39;
+      continue;
+    }
     k.time-=dt;k.phase+=dt*12;k.hit=Math.max(0,k.hit-dt);
     if(k.time<=0){
       if(k.mode==='escape'){kits.splice(i,1);continue;}
@@ -373,7 +447,7 @@ function tickKits(dt){
         const d2=(p.x-k.x)**2+(p.y-k.y)**2;
         if(d2<best && !Street.firstWall(k,p,5)){best=d2;foe=p;}
       }
-      target=foe||rabbit;
+      target=foe || {x:rabbit.x+(k.formation-1)*33,y:rabbit.y-38-12*(k.formation%2)};
       if(foe && best<34*34 && k.hit<=0){
         const dx=foe.x-k.x,dy=foe.y-k.y,d=Math.hypot(dx,dy)||1;
         knockOut(foe,dx/d,dy/d,370,false,true);

@@ -57,6 +57,7 @@ function updateEyeLaser(dt,realDt=dt){
   beam.spark-=dt;
   if(beam.spark<=0 && beam.blocked){
     beam.spark=.10;
+    facadeRay(fromX,fromY,ux,uy,reach,40+SK.h);
     addPart('star',bx,by,38+SK.h,0,0,34,.18,'#ffe3ad',4.6);
   }
   rabbit.laser=Math.max(0,rabbit.laser-realDt);
@@ -81,6 +82,7 @@ function useShove(){
       p.st=0;p.attack=null;p.pathT=0;p.tangled=Math.max(p.tangled||0,.42);p.flash=.14;
     }
   }
+  facadeRay(rabbit.x,rabbit.y,ux,uy,reach,25);
   for(const ball of marbles.values())if(inFront(ball))pushMarble(ball,ux,uy,425);
   let rescue=null, rescueDistance=(CAGE_REACH+(rabbit.size-1)*25)**2;
   for(const cage of cages.values()){

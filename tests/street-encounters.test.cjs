@@ -98,6 +98,9 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
       preserveRandom(.1, () => useShove());
       require(wood.hp === 0 && kits[0]?.mode === 'follow' &&
         toastEl.textContent.includes('帮忙') && moment.kind==='rescue', '背对笼子也能一键解救，首次救援触发特写');
+      require(kits.length===wood.occupants.length && kits.length===3 && new Set(kits.map(k=>k.variety)).size===3,
+        '第一只兔笼里看见的三只不同花色小兔全部获救');
+      step(tickKits,.74);
       const ally = kits[0];
       const foe = newPerson(ally.x, ally.y + 23, 0);
       people = [foe];
@@ -118,6 +121,12 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
         preserveRandom(.98, () => shove(cage));
         require(cage.hp===0 && kits[0]?.mode==='escape', '靠近一次推撞直接打开 '+kind+' 笼');
       }
+      const counts=new Set();
+      for(let row=-4;row<=4;row++){
+        syncEncounters(row);
+        for(const cage of cages.values())counts.add(cage.occupants.length);
+      }
+      require(counts.size===3 && !counts.has(0),'街区提供一只、两只和三只小兔的救援点');
       const giantGift = pickups.find(item => item.kind === 'rage');
       place(giantGift.x, giantGift.y);
       step(updatePickups, .65);
@@ -155,15 +164,40 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
       const shed = [...streetProps.values()].find(prop => prop.row === 0 && prop.def.shape === 'shed');
       place(shed.x, shed.y - 68);
       shove(shed);
-      require(shed.hp === 1 && shed.shake > 0, '小屋首击裂开并晃动');
-      step(updateStreetProps, .32);
-      shove(shed);
-      require(shed.hp === 0 && shed.flight > 0 && looseDebris.length >= 6, '小屋第二击脱离地面并留下碎片');
-      step(updateStreetProps, 1.5);
+      require(shed.hp === 4 && shed.shake > 0, '小屋首击裂开并晃动');
+      for(let i=0;i<4;i++){step(updateStreetProps,.32);shove(shed);}
+      require(shed.hp === 0 && shed.flight > 0 && looseDebris.length >= 6, '小屋第五击脱离地面并留下碎片');
+      const bystander=newPerson(shed.x+shed.vx*.12,shed.y+shed.vy*.12,0);
+      people=[bystander];
+      step(updateStreetProps,1.5);
+      require(bystander.st===1 && shed.victims.has(bystander),'飞出的小屋有真实命中和击飞反馈');
       require(!streetProps.has(shed.key) && propDamage.get(shed.key) === 0, '小屋破坏后移除碰撞体');
 
       fresh();
       place(0, 3);
+      people=Array.from({length:88},(_,i)=>newPerson((i%9)*12,90+Math.floor(i/9)*12,0));
+      for(let i=0;i<32;i++)knockOut(people[i],1,0,810,false);
+      require(parts.length<105 && people.slice(0,32).every(p=>p.st===1),'密集击打保留全部击飞并限制装饰粒子');
+      hitstop=0;knockOut(people[32],1,0,810,false);
+      require(hitstop===0 && impactCooldown>0,'混战中的下一次普通击打不会重新冻结动作');
+      fresh();
+      const building=Street.buildings(0)[1],target={x:building.x0+32,y:building.y0};
+      place(target.x,target.y-83);
+      const initial=bakeLot(building,true), originalRoof=initial.parts.find(p=>p.batch===BB.vault)?.data;
+      for(let i=0;i<7;i++){gtime+=.5;shove(target);}
+      const scars=damagedLots.get(lotAddress(building)),section=[...scars.values()][0];
+      require(scars.size===1 && section.hits===section.strength,'同一个墙面多次推撞只击穿对应一段');
+      const rebuilt=bakeLot(building,true);
+      const cut=facadeCuts(scars)[0];
+      const solidAt=(lot,point)=>lot.parts.find(p=>p.batch===BB.bld).data.some((_,i,data)=>
+        i%STRIDE===0 && point.every((v,k)=>Math.abs(v-data[i+12+k])<data[i+5*k]/2));
+      const point=[(cut[0]+cut[3])/2,(cut[1]+cut[4])/2,-building.y0-4];
+      require(solidAt(initial,point) && !solidAt(rebuilt,point),'受击墙段凹进去，真实几何挖空');
+      require(!originalRoof || rebuilt.parts.find(p=>p.batch===BB.vault).data.every((v,i)=>v===originalRoof[i]),
+        '局部破坏保留上层屋顶');
+      place(target.x+64,target.y-72);gtime+=1;shove({x:target.x+64,y:target.y});
+      require(scars.size>1,'移动到隔壁开间能单独打坏第二段墙');
+      fresh();place(0,3);
       const shooter = newPerson(0, 155, 8);
       const straight = kind => ({kind, ux: 0, uy: -1});
       people = [shooter];

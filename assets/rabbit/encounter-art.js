@@ -33,11 +33,11 @@ function pushRangedGear(p,m,hx,hy,hz){
     sceneryBall(m,hx,hy+2,hz-1,5,4.6,3,trim);
   }
 }
-function pushKit(x,y,z,yaw,variety,phase,time=2){
+function pushKit(x,y,z,yaw,variety,phase,time=2,scale=1){
   const variant=KIT_COATS[variety], fur=rgb(variant.coat), trim=rgb(variant.trim), inner=rgb(variant.ear), ink=rgb('#323047');
   const squash=.06*Math.sin(phase*2);
   const m=encounterMatrix;
-  setW(m,x,z,-y,Math.PI-yaw,squash,5,1+squash,1-squash,1+squash);
+  setW(m,x,z,-y,Math.PI-yaw,squash,5,(1+squash)*scale,(1-squash)*scale,(1+squash)*scale);
   const square=variant.shape==='square', fan=variant.shape==='fan', lop=variant.shape==='lop';
   const round=variant.shape==='round',split=variant.shape==='split';
   sceneryBall(m,0,11,-2,round?13:10,11,9,fur);
@@ -59,50 +59,80 @@ function pushKit(x,y,z,yaw,variety,phase,time=2){
 }
 function drawCage(cage){
   const {style,hp,swing}=cage, m=encounterMatrix;
-  const steel=rgb(style.kind==='wood'?'#76543a':'#36455c'), paint=rgb(style.color), latch=rgb('#ffdc8b');
-  const base=style.halfWidth,h=style.height, back=-21,front=21;
-  const bump=cage.mark*.19*Math.sin(cage.mark*49);
-  setW(m,cage.x,0,-cage.y,0,bump,12,1,1,1);
-  sceneryBox(m,0,4,0,base*2+8,8,50,steel);
-  sceneryBox(m,0,h-3,0,base*2+7,6,49,paint);
-  for(const x of [-base,base])for(const z of [back,front]){
-    sceneryBox(m,x,h*.5,z,5,h,5,paint);
-    sceneryBox(m,x,10,z,7,9,7,steel);
+  const paint=rgb(style.color), dark=rgb('#594a52'), birch=rgb('#f5d49a'), light=rgb('#fff1ce');
+  const base=style.halfWidth,h=style.height;
+  const bump=cage.mark*.14*Math.sin(cage.mark*45);
+  setW(m,cage.x,0,-cage.y,0,bump,10,1,1,1);
+  // Raised straw floor, open front and a narrow arched handle leave all faces visible.
+  sceneryBox(m,0,5,0,base*2+8,8,55,dark);
+  sceneryBox(m,0,9,0,base*2+4,5,52,birch);
+  sceneryBox(m,0,16,-23,base*2,13,5,paint);
+  for(const side of [-1,1]){
+    const x=base*side;
+    sceneryBox(m,x,15,0,5,12,51,paint);
+    sceneryRod(m,x,12,-21,x,h-10,-21,2.6,paint);
+    sceneryRod(m,x,h-10,-21,x*.66,h+1,-21,2.6,paint);
+    sceneryRod(m,x,11,23,x,32,23,2.4,dark);
+    sceneryBall(m,x,33,23,4,4,4,birch);
+    sceneryRod(m,x,30,22,x,h-12,-21,2,paint);
   }
-  for(const x of [-base,base]){
-    sceneryBox(m,x,12,0,4,4,43,steel);
-    for(const z of [-11,0,11])sceneryBox(m,x,h*.49,z,3,h-17,3,paint);
-  }
-  for(const x of [-14,0,14])sceneryBox(m,x,h*.49,back,3,h-12,3,paint);
-  if(style.kind==='iron'){
-    sceneryBox(m,0,h+2,0,25,6,23,steel);
-    sceneryBall(m,0,h+7,0,7,4,7,paint,.21);
-  }else if(style.kind==='mint'){
-    sceneryBox(m,0,h+1,0,base*2+8,3,18,steel);
-    sceneryBall(m,0,h+4,0,4,3.5,4,paint,.48);
+  sceneryBox(m,0,h,-21,base*1.35,4,5,paint);
+  if(style.kind==='mint'){
+    // A scalloped half-awning shades the back rail only.
+    for(let i=-2;i<=2;i++)sceneryBox(m,i*base*.36,h-2,-19,base*.36,5,13,i%2?light:paint);
   }else if(style.kind==='heavy'){
-    sceneryBox(m,0,h,0,base*2+4,5,18,steel);
-    for(const x of [-14,0,14])sceneryBox(m,x,h+3,6,7,4,6,paint);
+    for(const side of [-1,1]){
+      sceneryBox(m,side*base,18,0,6,12,23,paint);
+      sceneryBall(m,side*base,24,14,4,4,4,light);
+    }
+  }else if(style.kind==='iron'){
+    sceneryRod(m,-base*.75,h-5,-22,base*.75,h-5,-22,1.7,birch);
   }
-  const door=gateMatrix;
-  const angle=hp<1?1.7*sstep(0,1,swing):0;
-  setW(door,cage.x-base+3,0,-cage.y+front+2,angle,bump,12,1,1,1);
-  const span=2*base-6;
-  sceneryBox(door,span/2,13,0,span,4,4,paint);
-  sceneryBox(door,span/2,h-10,0,span,4,4,paint);
-  for(let i=0;i<=4;i++)sceneryBox(door,i*span/4,h*.5,0,style.kind==='heavy'?4:3,h-19,3,paint);
-  if(style.kind==='heavy'){
-    sceneryRod(door,2,15,2,span-2,h-14,2,2.1,steel);
-    sceneryRod(door,2,h-14,2,span-2,15,2,2.1,steel);
-  }
+  // A carrot crest sits on the arch, above the ears.
+  sceneryBall(m,0,h+3,-18,5.4,8,4.2,rgb('#f68d50'),.21);
+  sceneryRod(m,0,h+9,-18,4,h+15,-18,2.3,rgb('#79ab72'));
+  const door=gateMatrix,angle=hp?0:1.72*sstep(0,1,swing);
+  setW(door,cage.x,9,-cage.y+24,0,angle,0,1,1,1);
+  sceneryBox(door,0,5,0,base*2,8,3,birch);
+  sceneryBox(door,0,19,0,base*2,3.2,3.2,paint);
+  for(const k of [-.72,-.24,.24,.72])sceneryBox(door,k*base,11,0,2.5,17,3.2,paint);
   if(hp){
-    sceneryBox(door,span*.68,h*.47,3,13,14,5,steel);
-    sceneryBall(door,span*.68,h*.47,6,5.2,5.2,2.1,latch,.7);
-    sceneryBall(door,span*.68,h*.47,7.7,1.6,2.4,.85,steel);
+    sceneryBox(door,base*.78,20,3,7,8,4,dark);
+    sceneryBall(door,base*.78,21,5,2.7,3,1.5,light,.45);
+    for(const [i,kit] of cage.occupants.entries()){
+      const phase=gtime*3.4+i*2.4;
+      pushKit(cage.x+kit.offset,cage.y+kit.depth,10+Math.max(0,Math.sin(phase))*3,
+        Math.PI+.20*Math.sin(phase*.45),kit.variety,phase,2,cage.occupants.length===3?.91:1.07);
+    }
   }
-  if(hp){
-    sceneryBall(m,0,h+3,8,7,4.5,7,rgb('#ff9b83'),.8);
-    pushKit(cage.x,cage.y-4,8+Math.sin(gtime*3+cage.variety)*2.1,Math.PI-.19,cage.variety,gtime*3);
+}
+function drawRoadsideObject(p,m){
+  const trim=TM===1?NEONS[Math.floor(p.tint*NEONS.length)]:PARASOL[Math.floor(p.tint*PARASOL.length)];
+  if(p.kind==='lamp'){
+    sceneryRod(m,0,0,0,0,92,0,2,POLE);
+    if(TM===1)sceneryBall(m,0,98,0,7,8,7,trim,.9);
+    else{
+      sceneryRod(m,0,92,0,18,98,0,1.7,POLE);
+      sceneryBall(m,20,96,0,6,3.4,5,LAMP,.9);
+    }
+  }else if(p.kind==='signpost'){
+    sceneryRod(m,0,0,0,0,78,0,2,POLE);
+    sceneryBox(m,7,78,0,5,37,32,trim,.9);
+  }else if(p.kind==='bollard'){
+    sceneryRod(m,0,1,0,0,23,0,5,POLE);
+    sceneryBall(m,0,24,0,5.3,2.2,5.3,trim,.8);
+  }else if(p.kind==='snowman'){
+    for(const [h,r] of [[11,12],[29,9],[44,7]])sceneryBall(m,0,h,0,r,r,r,WHITE);
+    sceneryBall(m,0,36,0,9.5,2.6,9.5,rgb('#d64e49'));
+    sceneryRod(m,0,44,5,0,43,15,1.7,rgb('#ff8a2a'));
+    for(const x of [-2.6,2.6])sceneryBall(m,x,46,5.4,1,1,1,C_DARK);
+    sceneryBall(m,0,49.5,0,8,1,8,C_DARK);sceneryBox(m,0,53,0,8,7,8,C_DARK);
+  }else if(p.kind==='mat'){
+    sceneryBox(m,0,1,0,24,2,43,trim);
+    sceneryRod(m,-11,3,-20,11,3,-20,3,trim);
+  }else{
+    sceneryBall(m,0,35,0,8,35,3,trim);
+    sceneryBox(m,0,35,3,2,48,1.4,WHITE);
   }
 }
 function drawSpecialProp(p,m,paint){
@@ -111,10 +141,10 @@ function drawSpecialProp(p,m,paint){
     sceneryBox(m,0,24,0,63,46,45,paint);
     sceneryBox(m,0,51,0,68,9,49,accent);
     sceneryBox(m,0,59,-2,61,9,34,accent);
-    sceneryBox(m,0,62,-2,52,7,24,cream);
+    if(p.hp>=3)sceneryBox(m,0,62,-2,p.hp===3?36:52,7,24,cream);
     sceneryBox(m,0,21,24,28,37,3.3,dark);
     for(const dir of [-1,1]){
-      sceneryBox(m,dir*24,32,25,11,12,3,cream);
+      if(p.hp>=3 || dir<0)sceneryBox(m,dir*24,32,25,11,12,3,cream);
       sceneryBox(m,dir*30,25,0,2.5,25,31,cream);
     }
     sceneryBox(m,0,20,27,23,4,3,accent);
@@ -151,6 +181,9 @@ function drawPropScar(p,m){
   const scale=p.def.shape==='shed'?1.45:1, ink=rgb('#3e2c31');
   for(const sign of [-1,1]){
     const surfaceZ=surface*sign;
+    const stage=p.def.hits-p.hp;
+    if(stage>1)sceneryRod(m,-2*scale,high-13*scale,surfaceZ,-9*scale,high-(13+stage*2)*scale,surfaceZ,1.35,ink);
+    if(stage>2)sceneryRod(m,10*scale,high-10*scale,surfaceZ,13*scale,high-5*scale,surfaceZ,1.4,ink);
     sceneryRod(m,-6*scale,high,surfaceZ,2*scale,high-8*scale,surfaceZ+sign,1.18,ink);
     sceneryRod(m,2*scale,high-8*scale,surfaceZ+sign,-2*scale,high-13*scale,surfaceZ+sign,1.18,ink);
     sceneryRod(m,2*scale,high-8*scale,surfaceZ+sign,10*scale,high-10*scale,surfaceZ,1.05,ink);
@@ -212,7 +245,7 @@ function drawVehicle(v){
 }
 function drawEncounterModels(){
   if(state==='menu')return;
-  for(const cage of cages.values())if(nearWorld(cage.x,cage.y) && visibleWithShadow(cage.x,34,-cage.y,38,44,37))drawCage(cage);
+  for(const cage of cages.values())if(nearWorld(cage.x,cage.y) && visibleWithShadow(cage.x,34,-cage.y,cage.style.halfWidth+7,52,38))drawCage(cage);
   const m=encounterMatrix;
   for(const ball of marbles.values())if(nearWorld(ball.x,ball.y) && visibleWithShadow(ball.x,15,-ball.y,19,18,19)){
     setW(m,ball.x,15,-ball.y,gtime*.4,ball.spin,0,1,1,1);
@@ -220,10 +253,10 @@ function drawEncounterModels(){
     sceneryBall(m,0,0,0,14.65,3,14.65,rgb('#ffc976'),.31);
     sceneryBall(m,0,10,4,4.3,3,4.3,rgb('#ffe8b3'),.20);
   }
-  for(const k of kits)if(nearWorld(k.x,k.y))pushKit(k.x,k.y,k.z,k.yaw,k.variety,k.phase,k.time);
+  for(const k of kits)if(nearWorld(k.x,k.y))pushKit(k.x,k.y,k.z,k.yaw,k.variety,k.phase,k.time,1.22);
   for(const p of looseDebris){
     if(!nearWorld(p.x,p.y) || !visibleWithShadow(p.x,7,-p.y,19,15,19))continue;
-    const t=Math.min(.44,p.t), f=t/.44, z=p.height*4*f*(1-f);
+    const t=Math.min(.44,p.t), f=t/.44, z=(p.startZ||0)*(1-f)+p.height*4*f*(1-f);
     setW(m,p.x+p.dx*t,z+3,-(p.y+p.dy*t),p.angle,t*9,0,1,1,1);
     sceneryBox(m,0,0,0,p.scale*2.6,p.scale*.65,p.scale*1.5,rgb(p.color));
     if(p.gold)sceneryBox(m,1,1,2,p.scale*1.3,1.8,2.2,rgb('#d1c4b4'));

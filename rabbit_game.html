@@ -385,9 +385,10 @@ button{font-family:inherit;cursor:pointer}
 <script src="assets/rabbit/hero-render.js"></script>
 <script src="assets/audio/samples.js"></script>
 <script src="assets/audio/engine.js"></script>
-<script src="assets/rabbit/encounters.js"></script>
-<script src="assets/rabbit/power-ups.js"></script>
-<script src="assets/rabbit/encounter-art.js"></script>
+<script src="assets/rabbit/building-damage.js"></script>
+<script src="assets/rabbit/encounters.js?v=block2"></script>
+<script src="assets/rabbit/power-ups.js?v=block2"></script>
+<script src="assets/rabbit/encounter-art.js?v=block2"></script>
 <script src="assets/rabbit/laser-art.js?v=hero-1"></script>
 <script id="street-rules">
 'use strict';
@@ -451,6 +452,9 @@ const Street = (() => {
   }
   const moveEnd={x:0,y:0};
   function move(p, dx, dy, radius, fixtures) {
+    if(!fixtures && Math.max(Math.abs(p.x),Math.abs(p.x+dx))<65-radius){
+      p.x+=dx;p.y+=dy;return {nx:0,ny:0,blocker:null};
+    }
     free(p.x,p.y,radius,p,fixtures);
     const endX=Math.max(-edge+radius,Math.min(edge-radius,p.x+dx));
     let nx=endX===p.x+dx?0:-Math.sign(dx), ny=0, blocker=null;
@@ -977,6 +981,19 @@ const BODY_CLEARANCE=53, EAR_CLEARANCE=24;  // Includes the paws/ear width and p
 const ears=[-1,1].map(side=>({side,pts:Array.from({length:EN},()=>({x:0,y:0,h:0,px:0,py:0,sp:0,ux:0,uy:0,uh:1})),hist:[]}));
 const earJoints=[{x:16,y:-3,h:86},{x:-16,y:-3,h:86}];
 let people = [], parts = [];
+let impactCooldown=0, impactFlashCooldown=0;
+function crowdedBattle(){return state==='play' && (people.length>=46 || parts.length>=105);}
+function impactPause(duration){
+  if(!crowdedBattle()){hitstop=Math.max(hitstop,duration);return;}
+  if(impactCooldown>0)return;
+  hitstop=Math.max(hitstop,duration*.52);
+  impactCooldown=.23;
+}
+function accentCount(n){
+  if(!crowdedBattle())return n;
+  if(parts.length>=88)return 0;
+  return Math.ceil(n*(parts.length>60?.18:.43));
+}
 
 function earBase(side) {
   const yaw=rabbit.yaw-rabbit.twirl, c=Math.cos(yaw),s=Math.sin(yaw),joint=earJoints[side>0?1:0];
@@ -1141,6 +1158,7 @@ function syncStreetProps(){
   const row=Math.floor(rabbit.y/Street.period);
   if(propRow===row) return;
   propRow=row;
+  syncRoadsideObjects(row);
   for(const items of [streetProps,treeBeds])for(const [key,p] of items)if(Math.abs(p.row-row)>2)items.delete(key);
   for(let r=row-2;r<=row+2;r++) for(let slot=0;slot<10;slot++){
     const key=r+'/'+slot, side=slot%2?1:-1;
@@ -1169,7 +1187,7 @@ function syncStreetProps(){
 }
 function propContact(body){
   for(const p of streetProps.values()){
-    if(p.flight) continue;
+    if(p.flight || p.kind==='mat') continue;
     const rx=p.rx+21, ry=p.ry+21, dx=body.x-p.x,dy=body.y-p.y;
     if(Math.abs(dx)>=rx || Math.abs(dy)>=ry) continue;
     const dist=Math.hypot(dx/rx,dy/ry);
@@ -1186,8 +1204,19 @@ function updateStreetProps(dt){
   for(const [key,p] of streetProps){
     p.cd-=dt;p.shake=Math.max(0,p.shake-dt);
     if(p.flight){
+      const oldX=p.x,oldY=p.y,oldZ=p.z;
       p.flight+=dt;p.z+=p.vz*dt;p.vz-=790*dt;p.tilt+=dt*p.tumble;
       const wall=Street.move(p,p.vx*dt,p.vy*dt,p.def.width);
+      for(const person of people){
+        if((person.st!==0 && person.st!==3) || person.hitCD>0 || p.victims?.has(person))continue;
+        const t=segmentContact(oldX,oldY,p.x,p.y,person.x,person.y,Math.min(p.rx,p.ry)+12*person.sc);
+        if(t===Infinity || oldZ+(p.z-oldZ)*t>57*person.sc || Street.firstWall(p,person,0))continue;
+        const speed=Math.hypot(p.vx,p.vy);
+        if(speed<70)continue;
+        (p.victims??=new Set()).add(person);
+        knockOut(person,p.vx/speed,p.vy/speed,Math.max(390,speed*1.35),true,true);
+      }
+      if(wall.blocker && p.z<75)strikeFacade(wall.blocker,p.x,p.y,p.z+11);
       if(wall.nx) p.vx*=-.28;
       if(wall.ny) p.vy*=-.28;
       if(p.z<=0){dust(p.x,p.y,3,4);if(p.def.shape!=='umbrella')scatterStreetDebris(p,3);streetProps.delete(key);}
@@ -1262,6 +1291,7 @@ function updateRabbit(dt) {
   if (state === 'menu' && menuMode === 'still') { tvx = tvy = 0; rabbit.x *= 0.9; rabbit.y *= 0.9; }
   rabbit.vx += (tvx - rabbit.vx) * k; rabbit.vy += (tvy - rabbit.vy) * k;
   const contact=moveRabbitOnStreet(rabbit.vx*dt,rabbit.vy*dt);
+  if(SK.dash>0 && contact.blocker?.kind!==undefined)strikeFacade(contact.blocker,rabbit.x,rabbit.y,28);
   if(SK.dash>0 && contact.blocker?.cage)hitCage(contact.blocker.cage);
   const obstacle=state==='play'?propContact(rabbit):null;
   const nx=contact.nx || obstacle?.nx || 0, ny=contact.ny || obstacle?.ny || 0;
@@ -1419,12 +1449,12 @@ function spawnPerson(near, far) {
 }
 
 function addPart(type, x, y, z, vx, vy, vz, life, col, size) {
-  if (parts.length > 260) parts.shift();
+  if (parts.length >= 260) return;
   parts.push({ type, x, y, z, vx, vy, vz, life, t: 0, col, size, rot: rnd(0, 6.28), rv: rnd(-9, 9) });
 }
-function dust(x, y, z, n) { for (let i = 0; i < n; i++) addPart('dust', x + rnd(-8, 8), y + rnd(-8, 8), z, rnd(-60, 60), rnd(-60, 60), rnd(10, 60), rnd(0.35, 0.7), '#e9e2cf', rnd(7, 15)); }
-function stars(x, y, z, n) { for (let i = 0; i < n; i++) addPart('star', x, y, z, rnd(-130, 130), rnd(-130, 130), rnd(120, 300), rnd(0.5, 0.9), pick(['#ffe44d', '#fff', '#ff9ad5', '#7df']), rnd(6, 11)); }
-function confetti(n) { for (let i = 0; i < n; i++) addPart('conf', rabbit.x + rnd(-60, 60), rabbit.y + rnd(-40, 40), rnd(120, 220), rnd(-90, 90), rnd(-90, 90), rnd(0, 120), rnd(1.6, 2.6), pick(['#ff4d6d', '#ffd23f', '#3fd10a', '#4dc3ff', '#c77dff']), rnd(4, 7)); }
+function dust(x, y, z, n) { n=accentCount(n); for (let i = 0; i < n; i++) addPart('dust', x + rnd(-8, 8), y + rnd(-8, 8), z, rnd(-60, 60), rnd(-60, 60), rnd(10, 60), rnd(0.35, 0.7), '#e9e2cf', rnd(7, 15)); }
+function stars(x, y, z, n) { n=accentCount(n); for (let i = 0; i < n; i++) addPart('star', x, y, z, rnd(-130, 130), rnd(-130, 130), rnd(120, 300), rnd(0.5, 0.9), pick(['#ffe44d', '#fff', '#ff9ad5', '#7df']), rnd(6, 11)); }
+function confetti(n) { n=accentCount(n); for (let i = 0; i < n; i++) addPart('conf', rabbit.x + rnd(-60, 60), rabbit.y + rnd(-40, 40), rnd(120, 220), rnd(-90, 90), rnd(-90, 90), rnd(0, 120), rnd(1.6, 2.6), pick(['#ff4d6d', '#ffd23f', '#3fd10a', '#4dc3ff', '#c77dff']), rnd(4, 7)); }
 
 const COMBO_WORDS = { 8: '8 连拍！', 16: '16 连拍！', 30: '30 连拍！' };
 
@@ -1445,7 +1475,7 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
   if (p.hp > 0) {                                // 大叔 / Boss：踉跄一下
     const boss = p.type === 4;
     Street.move(p,dx*(boss?8:22),dy*(boss?8:22),13*p.sc); p.hitCD = 0.35;
-    dust(p.x, p.y, 8, 3); sfx.hit(); hitstop = Math.max(hitstop, boss ? 0.05 : 0.03);
+    dust(p.x, p.y, 8, 3); sfx.hit(); impactPause(boss ? .05 : .03);
     if (boss) onBossHit(p);
     return;
   }
@@ -1456,14 +1486,16 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
   score += p.val + (p.type === 3 ? PERK.goldV : 0); scoreDirty = true; rabbit.joy = 0.55; const crit=onKO(p);
   combo++; comboT = PERK.comboT*(RUN.mode==='endless'?runPressure().combo:1); if (combo > maxCombo) maxCombo = combo; onCombo(combo);
   sfx.hit(power,bowl); if (power > 650 && Math.random() < 0.6) sfx.fly();
-  shake = Math.min(0.5, shake + 0.07 + (power > 700 ? 0.06 : 0)); hitstop = Math.max(hitstop, 0.035);
+  shake = Math.min(0.5, shake + 0.07 + (power > 700 ? 0.06 : 0)); impactPause(.035);
   stars(p.x, p.y, 30 * p.sc, p.type === 3 ? 10 : 4); dust(p.x, p.y, 10, 3);
-  addPart('burst', p.x, p.y, 34 * p.sc, 0, 0, 0, .3, '#fff', 27 + Math.min(14, power / 90)); parts[parts.length - 1].rv = 0; parts[parts.length - 1].rot0 = rnd(-.4, .4);
-  addPart('ring', p.x, p.y, 8, 0, 0, 0, .35, '#fff', 34);
+  if(!crowdedBattle() || impactFlashCooldown<=0){
+    addPart('ring',p.x,p.y,8,0,0,0,.35,'#fff',34);
+    impactFlashCooldown=.12;
+  }
   const heavy=crit||power>800;
   if(heavy) rabbit.glint=.28;
   if(COMBO_WORDS[combo] && state==='play'){
-    showToast(COMBO_WORDS[combo],NOTICE.combo);
+    if(!crowdedBattle() || combo===30)showToast(COMBO_WORDS[combo],NOTICE.combo);
     sfx.combo(combo);
   }
   if(combo===20 && bowl)highlightMoment('chain');
@@ -1510,6 +1542,7 @@ function enterLift() {
 /* ========== 总更新 ========== */
 function update(dt) {
   const realDt = dt;
+  impactCooldown-=realDt;impactFlashCooldown-=realDt;
   advanceMoment(realDt);
   if(RUN.spotlight>0){ RUN.spotlight=Math.max(0,RUN.spotlight-dt); dt*=.52; }
   if(moment.strength>0)dt=Math.min(dt,realDt*(1-.67*moment.strength));
@@ -1586,6 +1619,7 @@ function update(dt) {
         if(wall.nx) p.vx*=-.88;
         if(wall.ny) p.vy*=-.88;
         if(p.wallT<=0 && Math.hypot(p.vx,p.vy)>165){
+          if(wall.blocker && p.z<82)strikeFacade(wall.blocker,p.x,p.y,p.z+15);
           p.wallT=.62; p.vz=Math.min(55,p.vz); stars(p.x,p.y,Math.max(15,p.z),4);
           sfx.wall();
         }
@@ -1619,7 +1653,7 @@ function update(dt) {
   if (people.length > 160) { let k = 0; for (let i = 0; i < people.length && people.length > 150; i++) if (people[i].st === 2) { people.splice(i, 1); i--; k++; } }
 
   if (playing || menu) { earHits(); bowling(); }
-  if(state==='play' && rabbit.earUp<=.5){slapStreetProps();slapEncounters();strikeVehiclesWithEars();}
+  if(state==='play' && rabbit.earUp<=.5){slapStreetProps();slapFacades();slapEncounters();strikeVehiclesWithEars();}
   if (state==='play') gameTick(dt,realDt);
   if (state === 'win' || state === 'fail') { RUN.endT += dt; tickSpecial(dt); updatePickups(dt); }
 
@@ -1884,7 +1918,6 @@ function tickSpecial(dt) {
     if (f >= 1) {
       bombs.splice(i, 1); blast(b.tx, b.ty, 125 * PERK.hitR, 820, 3);
       shake = 0.6; hitstop = Math.max(hitstop, 0.06); sfx.boom();
-      addPart('burst', b.tx, b.ty, 30, 0, 0, 0, .4, '#ffd27a', 80); parts[parts.length - 1].rv = 0; parts[parts.length - 1].rot0 = 0;
       for (let k = 0; k < 3; k++) addPart('ring', b.tx, b.ty, 6, 0, 0, 0, 0.4 + k * 0.1, '#ff9a3d', 50 + k * 34);
       stars(b.tx, b.ty, 30, 12); dust(b.tx, b.ty, 10, 10);
     }
@@ -2284,6 +2317,25 @@ in vec2 vP; uniform vec3 uEye, uFogCol, uRoad, uWalk, uWalk2, uCurb, uLineC, uLi
 `+BEAM_SPILL+`
 float line(float d, float hw){ float aa = fwidth(d)*0.9 + 0.0005; return 1.0 - smoothstep(hw-aa, hw+aa, abs(d)); }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+// World-space grain stays continuous across main streets, side roads and junctions.
+float terrainNoise(vec2 p){
+  vec2 cell=floor(p),t=fract(p);t=t*t*(3.-2.*t);
+  vec2 a=fract(cell*vec2(.1031,.11369));
+  vec2 b=fract((cell+1.)*vec2(.1031,.11369));
+  return mix(mix(fract(19.*a.x+41.*a.y+37.*a.x*a.y),fract(19.*b.x+41.*a.y+37.*b.x*a.y),t.x),
+             mix(fract(19.*a.x+41.*b.y+37.*a.x*b.y),fract(19.*b.x+41.*b.y+37.*b.x*b.y),t.x),t.y);
+}
+float plankSeam(float coord,float span,float aa){
+  float d=abs(fract(coord/span+.5)-.5)*span;
+  return (1.-smoothstep(.35,.8+aa,d))/(1.+aa*.34);
+}
+vec3 boardwalk(vec2 p,float aa){
+  float plank=floor(p.x/25.);
+  float stagger=mod(plank,3.)*43.;
+  float grain=sin(p.y*.077+plank*2.+sin(p.y*.028))*.014;
+  vec3 wood=uRoad*(.94+grain+.07*hash(vec2(plank,floor((p.y+stagger)/152.))));
+  return wood*(1.-.19*plankSeam(p.x,25.,aa)-.11*plankSeam(p.y+stagger,152.,aa));
+}
 void main(){
   vec2 p=vP;
   if(uStudio){
@@ -2300,14 +2352,17 @@ void main(){
   float ax=abs(p.x-center), worldX=abs(p.x);
   const float YP=${Street.period.toFixed(1)};
   const float WORLD_EDGE=${Street.edge.toFixed(1)};
-  vec3 col = uRoad * (0.975 + 0.04 * hash(floor(p / 70.0)));
+  float aa=clamp(max(fwidth(p.x),fwidth(p.y)),.35,5.);
+  float grain=terrainNoise(p/64.);
+  vec3 asphalt=uRoad*(.971+.048*grain);
+  vec3 col=asphalt;
   float crossOffset=sin(p.x*.006+phase)*20.+p.x*.035;
   float cy=abs(mod(p.y-crossOffset+YP*.5,YP)-YP*.5);
   float crossHalf=65.+10.*cos(p.x*.009+phase);
   if (ax >= RW) {
     float e = ax - RW;
     if (uStyle == 2) {                                         // 沙滩 + 海
-      col = uWalk * (0.94 + 0.06 * hash(floor(p / 8.0)) + 0.04 * hash(floor(p / 31.0)));
+      col = uWalk * (0.955 + 0.06 * terrainNoise(p / 26.0) + 0.025 * grain);
       col = mix(col, uWalk * 0.86, smoothstep(40.0, 120.0, e) * 0.5);
       if (worldX > WORLD_EDGE) {
         float w = sin(p.y * 0.045 + e * 0.02 + uTime * 1.4) * 0.5 + 0.5, w2 = sin(p.y * 0.11 - uTime * 2.0 + e * 0.05) * 0.5 + 0.5;
@@ -2318,16 +2373,16 @@ void main(){
       } else if (worldX>WORLD_EDGE-28.) col=mix(col,uWalk*.85,smoothstep(WORLD_EDGE-28.,WORLD_EDGE,worldX)*.6);
       if (e < 10.0) col = mix(col, uCurb, 0.9);
     } else if (uStyle == 3) {                                  // 雪地
-      col = uWalk * (0.965 + 0.05 * hash(floor(p / 5.0)));
+      col = mix(uWalk,uWalk2,smoothstep(75.,160.,e))*(.975+.04*grain);
       col += vec3(0.16) * step(0.985, hash(floor(p / 3.0) + 7.0)) * (0.6 + 0.4 * sin(uTime * 3.0 + p.x));
       if (e < 12.0) col = mix(col, uCurb, 0.9);
-      if (e >= 100.0) col = uWalk2 * (0.97 + 0.05 * hash(floor(p / 6.0)));
+
     } else {                                                   // 城市 / 霓虹人行道
-      col = uWalk;
-      vec2 g = mod(p, 42.0); float gd = min(min(g.x, 42.0-g.x), min(g.y, 42.0-g.y));
-      col *= 1.0 - 0.14 * (1.0 - smoothstep(0.5, 1.4, gd));
+      col=mix(uWalk,uWalk2,smoothstep(72.,134.,e))*(.985+.03*grain);
+      float row=floor(p.y/31.);
+      float joint=max(plankSeam(p.y,31.,aa),plankSeam(p.x+mod(row,2.)*25.,50.,aa));
+      col*=1.-.12*joint;
       if (e < 10.0) col = mix(col, uCurb, 0.9);
-      if (e >= 100.0) col = uWalk2;
       if (uStyle == 1) col += uLineW * 0.35 * line(e - 10.0, 1.2);
     }
   } else {
@@ -2336,10 +2391,7 @@ void main(){
     float dash = 1.0 - smoothstep(44.0, 45.0, mod(p.y, 80.0));
     float marks = uStyle == 2 ? 0.0 : 1.0;
     if (uStyle == 2) {                                         // 木栈道板条
-      float pl = fract(p.x / 26.0);
-      col = uRoad * (0.9 + 0.12 * hash(vec2(floor(p.x / 26.0), floor(p.y / 170.0))));
-      col *= 1.0 - 0.3 * (1.0 - smoothstep(0.02, 0.09, pl));
-      col *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.012, fract(p.y / 170.0)));
+      col=boardwalk(p,aa);
     }
     if (uStyle == 3) {                                         // 雪路车辙
       float tr = exp(-pow((ax - RW*.54) / 22.0, 2.0)) + exp(-pow((ax - RW*.73) / 22.0, 2.0));
@@ -2356,21 +2408,29 @@ void main(){
   }
   float parallel=abs(worldX-${Street.parallel.toFixed(1)}-32.*sin(p.y*.006+phase+sign(p.x)));
   float sideHalf=101.+14.*sin(p.y*.004-phase);
-  bool sideRoad=parallel<sideHalf, crossRoad=cy<crossHalf && worldX<WORLD_EDGE-2.;
-  if(sideRoad || crossRoad){
-    float curb=sideRoad?parallel-sideHalf+2.:cy-crossHalf+2.;
-    float grit=hash(floor(p/43.0))*.035;
-    vec3 surface=uRoad*(.98+grit);
-    if(uStyle==2) surface=mix(uRoad,uWalk,.46)*(1.0-.08*line(mod(crossRoad?p.x:p.y,29.0)-14.5,1.1));
-    if(uStyle!=2 && (sideRoad || ax>RW)) surface=mix(surface,uLineW,.48*line(curb,2.0));
-    if(sideRoad && cy>83.0) surface=mix(surface,uLineC,.46*line(parallel,1.5)*step(mod(p.y,77.0),33.0));
-    col=surface;
+  float mainDist=ax-RW, sideDist=parallel-sideHalf, crossDist=cy-crossHalf;
+  bool sideRoad=sideDist<0., crossRoad=crossDist<0. && worldX<WORLD_EDGE;
+  float networkDist=min(sideDist,max(crossDist,worldX-WORLD_EDGE));
+  float blend=(1.-smoothstep(-aa,aa,networkDist));
+  if(blend>0.){
+    vec3 surface=asphalt;
+    if(uStyle==2)surface=boardwalk(p,aa);
+    else{
+      float lane=.46*line(parallel,1.5)*step(mod(p.y,77.),33.)*smoothstep(7.,22.,crossDist);
+      surface=mix(surface,uLineC,lane);
+      if(uStyle==3)surface*=1.-.10*exp(-pow((parallel-sideHalf*.55)/15.,2.))*smoothstep(0.,20.,crossDist);
+    }
+    // The outline follows the union of the roads. Curbs stop at each junction mouth.
+    float boundary=min(mainDist,networkDist);
+    surface=mix(surface,uCurb,.55*(1.-smoothstep(1.,3.+aa,abs(boundary+2.))));
+    col=mix(col,surface,blend);
   }
   float alley=abs(mod(p.y,YP)-380.-12.*sin(p.x*.008+phase));
-  if(!sideRoad && !crossRoad && ax>RW+5. && worldX<${Street.parallel.toFixed(1)} && alley<27.){
-    vec3 paving=mix(uWalk,uRoad,.22);
-    float seam=min(abs(mod(p.x+floor(p.y/12.)*9.,21.)-10.5),abs(mod(p.y,12.)-6.));
-    col=mix(col,paving*(.94+.06*smoothstep(.3,1.,seam)),1.-smoothstep(23.,27.,alley));
+  float edgeBlend=smoothstep(-5.,12.,min(mainDist,sideDist));
+  if(!crossRoad && worldX<${Street.parallel.toFixed(1)} && alley<30.){
+    vec3 paving=mix(uWalk,asphalt,.27);
+    float seam=max(plankSeam(p.x+floor(p.y/15.)*12.,26.,aa),plankSeam(p.y,15.,aa));
+    col=mix(col,paving*(1.-.08*seam),edgeBlend*(1.-smoothstep(21.,30.,alley)));
   }
   if(uStyle==1 && worldX<WORLD_EDGE-2.){
     float glint=pow(max(0.0,sin(p.x*.018+p.y*.005)),7.0)*(.55+.45*sin(p.y*.11));
@@ -2378,7 +2438,7 @@ void main(){
   }
   if(uStyle==3 && (ax<RW || sideRoad || crossRoad)){
     float ice=pow(.5+.5*sin(p.x*.008+p.y*.003+sin(p.y*.014)*.6),6.0);
-    col=mix(col,vec3(.92,.96,1.0),ice*.26);
+    col=mix(col,vec3(.92,.96,1.0),ice*.26*(1.-smoothstep(-12.,1.,min(mainDist,networkDist))));
   }
   if(uStyle!=2 && worldX>WORLD_EDGE-26. && worldX<WORLD_EDGE-2.) col=mix(uWalk,uCurb,.6+line(worldX-(WORLD_EDGE-13.),2.0)*.4);
   vec3 surface=vec3(p.x,0.,-p.y);
@@ -2522,13 +2582,19 @@ function pushSphere(b, W, lx, ly, lz, sx, sy, sz, c, spec, emis, material) {    
 function pushCapsule(b, W, ax, ay, az, bx, by, bz, r, c, spec, emis) {        // 两点之间的胶囊
   const X = W[0] * ax + W[4] * ay + W[8] * az + W[12], Y = W[1] * ax + W[5] * ay + W[9] * az + W[13], Z = W[2] * ax + W[6] * ay + W[10] * az + W[14];
   const X2 = W[0] * bx + W[4] * by + W[8] * bz + W[12], Y2 = W[1] * bx + W[5] * by + W[9] * bz + W[13], Z2 = W[2] * bx + W[6] * by + W[10] * bz + W[14];
-  capsuleWorld(b, X, Y, Z, X2, Y2, Z2, r * Math.hypot(W[0], W[1], W[2]), c, spec, emis);
+  capsuleWorld(b, X, Y, Z, X2, Y2, Z2, r * Math.sqrt(W[0]*W[0]+W[1]*W[1]+W[2]*W[2]), c, spec, emis);
 }
 function capsuleWorld(b, x0, y0, z0, x1, y1, z1, rw, c, spec, emis) {
-  let dx = x1 - x0, dy = y1 - y0, dz = z1 - z0; const len = Math.hypot(dx, dy, dz) || 1e-4; dx /= len; dy /= len; dz /= len;
-  let rx = 0, ry = 1, rz = 0; if (Math.abs(dy) > .95) { rx = 1; ry = 0; }
-  let ux = ry * dz - rz * dy, uy = rz * dx - rx * dz, uz = rx * dy - ry * dx; const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
-  const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
+  let dx=x1-x0,dy=y1-y0,dz=z1-z0;
+  const len=Math.sqrt(dx*dx+dy*dy+dz*dz)||1e-4;
+  dx/=len;dy/=len;dz/=len;
+  // Cross the direction with Y (or X for upright bones). One component is
+  // exactly zero, so the perpendicular basis needs only a 2D normalization.
+  const upright=Math.abs(dy)>.95;
+  let ux=upright?0:dz,uy=upright?-dz:0,uz=upright?dy:-dx;
+  const inv=1/(Math.sqrt(ux*ux+uy*uy+uz*uz)||1);
+  ux*=inv;uy*=inv;uz*=inv;
+  const vx=dy*uz-dz*uy,vy=dz*ux-dx*uz,vz=dx*uy-dy*ux;
   const o = slot(b), d = b.data;
   d[o] = ux * rw; d[o + 1] = uy * rw; d[o + 2] = uz * rw; d[o + 3] = 0;
   d[o + 4] = dx * rw; d[o + 5] = dy * rw; d[o + 6] = dz * rw; d[o + 7] = 0;
@@ -2766,7 +2832,8 @@ function updateCamera() {
   const L=(a,b)=>a+(b-a)*camK,home=camMode==='home',asp=w/h;
   const compactPreview=clamp((710-h)/140,0,1);
   const close=state==='play'?moment.strength:0;
-  const pitch=home?24*Math.PI/180:L(CAM.pitch-.35*close,15*Math.PI/180);
+  const rescueShot=moment.kind==='rescue';
+  const pitch=home?24*Math.PI/180:L(CAM.pitch-(rescueShot?.13:.35)*close,15*Math.PI/180);
   let dist=home?Math.max(267,254/asp):L(CAM.dist*combatZoom*(1-.46*close),280+165*compactPreview);
   const ahead=home?4:L(CAM.ahead*(1-close),0),fx=home?1:L(.986,1);
   let ty0=home?58:L(24+52*close+SK.h*(.19+.45*close),10);
@@ -2778,8 +2845,11 @@ function updateCamera() {
     PRJ[9]=2*(stageTop+stageHeight*.5)/h-1;
   }else if(!home) PRJ[9]-=.20*compactPreview*camK;
   const sh=shake>.001 && !reducedMotion.matches?shake*8*(1-.89*close):0;
-  const tx=(camX*fx+(rabbit.x-camX*fx)*close)+Math.sin(gtime*52)*sh;
-  const tz=-(camY+(rabbit.y-camY)*close+ahead)+Math.cos(gtime*47)*sh, ty=ty0;
+  const rescueFrame=rescueShot?close*.76:0;
+  dist*=1+.36*rescueFrame;
+  ty0-=43*rescueFrame;
+  const tx=(moment.rescueX-rabbit.x)*rescueFrame+(camX*fx+(rabbit.x-camX*fx)*close)+Math.sin(gtime*52)*sh;
+  const tz=-((moment.rescueY-rabbit.y)*rescueFrame+camY+(rabbit.y-camY)*close+ahead)+Math.cos(gtime*47)*sh, ty=ty0;
   const azimuth=home?0:L(STREET_CAMERA_YAW+(moment.azimuth-STREET_CAMERA_YAW)*close,0);
   const arm=dist*Math.cos(pitch);
   EYE[0]=tx+arm*Math.sin(azimuth);EYE[1]=ty+dist*Math.sin(pitch);EYE[2]=tz+arm*Math.cos(azimuth);
@@ -2804,7 +2874,7 @@ function rgb(hex) {
 }
 const c3 = hex => rgb(hex).slice(0, 3);
 const hashN = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
-const BB = { sph: mkBatch(meshSphereLo, 1400), cap: mkBatch(meshCapsuleLo, 1400), sphHi: mkBatch(meshSphere, 80), capHi: mkBatch(meshCapsule, 20), bld: mkBatch(meshBox, 180), box: mkBatch(meshBox, 1200), drum:mkBatch(curvedBuildingMesh(false),140), vault:mkBatch(curvedBuildingMesh(true),100) };
+const BB = { crowdSphere:mkBatch(sphereMesh(5,8),1200),crowdCapsule:mkBatch(capsuleMesh(2,8),650), sph: mkBatch(meshSphereLo, 1400), cap: mkBatch(meshCapsuleLo, 1400), sphHi: mkBatch(meshSphere, 80), capHi: mkBatch(meshCapsule, 20), bld: mkBatch(meshBox, 180), box: mkBatch(meshBox, 1200), drum:mkBatch(curvedBuildingMesh(false),140), vault:mkBatch(curvedBuildingMesh(true),100) };
 const emptyVAO = gl.createVertexArray();
 const groundVAO = gl.createVertexArray(), groundBuf = gl.createBuffer();
 gl.bindVertexArray(groundVAO); gl.bindBuffer(gl.ARRAY_BUFFER, groundBuf);
@@ -2827,7 +2897,7 @@ const THEMES = [
     kind: 'cabin', bld: ['#bc7e72', '#829da8', '#a7b59a', '#c69e7c', '#ab90a5'], roof: '#f4f8ff' }
 ];
 let THEME = THEMES[0], TM = 0;
-function setTheme(m) { if(TM!==m){propRow=null;streetProps.clear();treeBeds.clear();propDamage.clear();} Street.setMap(m); TM = m; THEME = THEMES[m]; texWin = TEXS[THEME.tex]; }
+function setTheme(m) { if(TM!==m){damagedLots.clear();propRow=null;streetProps.clear();treeBeds.clear();propDamage.clear();} Street.setMap(m); TM = m; THEME = THEMES[m]; texWin = TEXS[THEME.tex]; }
 const BLD_COL = m => THEMES[m]._b || (THEMES[m]._b = THEMES[m].bld.map(rgb));
 const LEAF=['#86a77a','#71966f','#608666'].map(rgb),TRUNK=rgb('#806a52'),POLE=rgb('#7b8296'),LAMP=rgb('#fff1b0');
 const NEONS = ['#ff3de0', '#2ef2ff', '#ffe84a', '#a06bff', '#ff6a5d'].map(rgb);
@@ -3004,6 +3074,20 @@ function bakeLot(b,detailed){
   const starts=buildingBatches.map(batch=>batch.n),parts=[];
   const boundsMin=[Infinity,Infinity,Infinity],boundsMax=[-Infinity,-Infinity,-Infinity];
   buildStreetLot(b,detailed);
+  if(detailed && !b.facades){
+    b.facades=[];
+    const data=BB.bld.data;
+    for(let at=starts[0]*STRIDE;at<BB.bld.n*STRIDE;at+=STRIDE){
+      const cx=data[at+12],cy=data[at+13],cz=-data[at+14];
+      const w=data[at]/2,h=data[at+5]/2,d=data[at+10]/2;
+      if(h>=9)b.facades.push({x:[cx-w,cx+w],y:[cz-d,cz+d],base:cy-h,top:cy+h});
+    }
+  }
+  const scars=damagedLots.get(lotAddress(b));
+  if(scars){
+    const cuts=facadeCuts(scars);
+    carveBuildingBatch(BB.bld,starts[0],cuts);carveBuildingBatch(BB.box,starts[1],cuts);
+  }
   for(const [i,batch] of buildingBatches.entries()){
     const start=starts[i];
     if(start===batch.n)continue;
@@ -3131,45 +3215,7 @@ function addDecor() {
       }
     }
   }
-  const j0 = Math.floor((camY - 600) / 190), j1 = Math.ceil((camY + 1900) / 190), W = _decW || (_decW = new Float32Array(16));
-  for (let j = j0; j <= j1; j++) for (const sd of [-1, 1]) {
-    const hv=hashN(j*2.3,sd*5.7),hv2=hashN(j*3.7,sd*1.3),y=j*190+95,z=-y;
-    const road=Street.road(y),x=hv>.55?sd*(Street.edge-28):road.center+sd*(road.half+6);
-    const crossing=Math.abs(y-Math.round(y/Street.period)*Street.period);
-    if(crossing<95 || !visibleWithShadow(x,54,z,28,58,30))continue;
-    W.fill(0); W[0] = W[5] = W[10] = W[15] = 1; W[12] = x; W[14] = z;
-    if (TM === 0) {
-      if (hv >= .5 && hv < .72) { // 路灯
-        pushCapsule(BB.cap, W, 0, 0, 0, 0, 92, 0, 1.9, POLE, .2); pushCapsule(BB.cap, W, 0, 92, 0, -sd * 18, 98, 0, 1.5, POLE, .2);
-        pushSphere(BB.sph, W, -sd * 20, 96, 0, 5, 3, 5, LAMP, 0, .9);
-      }
-    } else if (TM === 1) {                                                      // 霓虹：灯柱 / 招牌 / 柱桩
-      const nc = NEONS[Math.floor(hv2 * NEONS.length)];
-      if (hv < .4) { pushCapsule(BB.cap, W, 0, 0, 0, 0, 96, 0, 2, POLE, .3); pushSphere(BB.sph, W, 0, 102, 0, 8, 8, 8, nc, 0, 1); }
-      else if (hv < .68) { pushCapsule(BB.cap, W, 0, 0, 0, 0, 70, 0, 1.8, POLE, .3); pushBox(BB.box, x - sd * 10, 82, z, 4, 40, 54, nc, false); emis(BB.box, 1); pushBox(BB.box, x - sd * 12, 82, z, 2, 30, 44, [nc[0] * .55, nc[1] * .55, nc[2] * .55], false); emis(BB.box, 1); }
-      else if (hv < .82) { pushCapsule(BB.cap, W, 0, 0, 0, 0, 22, 0, 5, rgb('#3a3560'), .3); pushSphere(BB.sph, W, 0, 24, 0, 5.2, 2.2, 5.2, nc, 0, 1); }
-    } else if (TM === 2) {                                                      // 海滩：椰子树 / 遮阳伞 / 冲浪板
-      if (hv >= .36 && hv < .70) {
-        // Rolled beach mats. Every standing parasol uses the interactive prop system.
-        pushBox(BB.box,x,.8,z,24,1.6,43,PARASOL[Math.floor(hv2*PARASOL.length)],false);
-      } else if (hv < .82) {
-        pushCapsule(BB.cap, W, 0, 0, 0, 0, 74, 0, 5, PARASOL[Math.floor(hv2 * PARASOL.length)], .4);
-      }
-    } else {                                                                    // 雪镇：松树 / 雪人 / 路灯
-      if (hv >= .42 && hv < .66) {
-        pushSphere(BB.sphHi, W, 0, 11, 0, 12, 11, 12, WHITE, .2); pushSphere(BB.sphHi, W, 0, 29, 0, 9, 9, 9, WHITE, .2); pushSphere(BB.sphHi, W, 0, 44, 0, 7, 7, 7, WHITE, .2);
-        pushSphere(BB.sph, W, 0, 36, 0, 9.5, 2.6, 9.5, rgb('#e2403a'), 0);
-        pushCapsule(BB.cap, W, 0, 44, 5, 0, 43, 15, 1.4, rgb('#ff8a2a'), 0);
-        pushSphere(BB.sph, W, -2.6, 46, 5.4, 1, 1, 1, rgb('#222'), 0); pushSphere(BB.sph, W, 2.6, 46, 5.4, 1, 1, 1, rgb('#222'), 0);
-        pushSphere(BB.sph, W, 0, 49.5, 0, 8, 1, 8, rgb('#2a2a33'), 0); pushSphere(BB.sph, W, 0, 54, 0, 5, 5, 5, rgb('#2a2a33'), 0);
-      } else if (hv < .8) {
-        pushCapsule(BB.cap, W, 0, 0, 0, 0, 92, 0, 1.9, POLE, .2); pushCapsule(BB.cap, W, 0, 92, 0, -sd * 18, 98, 0, 1.5, POLE, .2);
-        pushSphere(BB.sph, W, -sd * 20, 96, 0, 5, 3.4, 5, rgb('#ffd27a'), 0, 1);
-      }
-    }
-  }
 }
-let _decW = null;
 const propMatrix=new Float32Array(16);
 function drawStreetProps(){
   const cream=rgb('#fff0ce'), dark=rgb('#37454c'), wood=rgb('#92674e'), glass=rgb('#9ac7c7');
@@ -3193,7 +3239,9 @@ function drawStreetProps(){
     function box(x,y,z,sw,sh,sd,color){
       pushSphere(BB.box,propMatrix,x,y,z,sw,sh,sd,color,0,0,0);
     }
-    if(p.special){
+    if(p.roadside){
+      drawRoadsideObject(p,propMatrix);
+    }else if(p.special){
       drawSpecialProp(p,propMatrix,paint);
     }else if(def.shape==='tree'){
       const h=def.height,top=mixC(paint,cream,.32),shade=mixC(paint,dark,.25);
@@ -3383,6 +3431,7 @@ function renderGL() {
   // 受光物体
   gl.useProgram(progLit); setLitUniforms(progLit);setLaserLight(progLit);
   for(const batch of [BB.bld,BB.drum,BB.vault,BB.box])drawBatch(batch,true,reuseBuildings?batch.buildingCount:0);
+  drawBatch(BB.crowdSphere);drawBatch(BB.crowdCapsule);
   drawBatch(BB.cap); drawBatch(BB.sph); drawBatch(BB.capHi); drawBatch(BB.sphHi);
   if(typeof drawEarsGL==='function')drawEarsGL(false);
   drawHeroModel(false,T);
@@ -3392,6 +3441,7 @@ function renderGL() {
   if(progShd.theme!==T){gl.uniform4fv(uloc(progShd,'uShadowCol'),T.shadow);progShd.theme=T;}
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
   gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+  drawBatch(BB.crowdSphere,false);drawBatch(BB.crowdCapsule,false);
   drawBatch(BB.bld,false); drawBatch(BB.drum,false); drawBatch(BB.vault,false); drawBatch(BB.cap,false); drawBatch(BB.sph,false); drawBatch(BB.capHi,false); drawBatch(BB.sphHi,false);
   if(typeof drawEarsGL==='function')drawEarsGL(true);
   drawHeroModel(true,T);
@@ -3432,7 +3482,8 @@ const glassLens=rgb('#9bc2c0'), _PW = new Float32Array(16);
 function pushPerson(p) {
   if (Math.abs(p.x - camX) > 360 || p.y < camY - 340 || p.y > camY + 1250) return;
   const ch = p.ch, pal = p.flash > 0 ? ch.w : ch, st = p.st, sc = p.sc, fat = p.type === 1, kid = p.type === 2, gold = p.type === 3, boss = p.type === 4;
-  const S = BB.sph, C = BB.cap, spc = pal.spec || 0;
+  const lightMesh=crowdedBattle() && !boss && (st===1 || st===2 || Math.abs(p.y-rabbit.y)>155 || Math.abs(p.x-rabbit.x)>140);
+  const S=lightMesh?BB.crowdSphere:BB.sph, C=lightMesh?BB.crowdCapsule:BB.cap, spc=pal.spec||0;
   const yaw=st===0?p.facing:(st===3||st===4||st===5)?Math.atan2(rabbit.x-p.x,rabbit.y-p.y):p.yaw;
   const walk=st===0?p.walk:st===4 && !p.cheer?.75:0;
   const wind=p.attack?sstep(0,p.attack.wind,p.attack.t):0;
@@ -3450,7 +3501,7 @@ function pushPerson(p) {
   if(!visiblePose(_PW,31,27,38,28))return;
 
   const R = fat ? 6.4 : boss ? 6.0 : kid ? 4.7 : 5.1, hd = kid ? 1.3 : persona>=0 ? 1.24 : 1, hy = kid ? 41.2 : 43.2, ph = p.ph;
-  const articulated=Math.abs(p.x-camX)<255 && p.y<camY+590;
+  const articulated=Math.abs(p.x-camX)<255 && p.y<camY+590 && (!lightMesh || st===1 && Math.abs(p.y-rabbit.y)<120);
   const gaitReach=(fat?9:boss?11:kid?13.5:12)*walk;
   /* ---- 腿 ---- */
   for (let k = -1; k <= 1; k += 2) {
@@ -4109,6 +4160,19 @@ const starOutline=Array.from({length:10},(_,i)=>{
   const angle=-Math.PI/2+i*Math.PI/5,scale=i%2?.45:1;
   return [Math.cos(angle)*scale,Math.sin(angle)*scale];
 });
+const impactSprites=new Map();
+function impactSprite(color){
+  let sprite=impactSprites.get(color);
+  if(sprite)return sprite;
+  sprite=document.createElement('canvas');sprite.width=sprite.height=40;
+  const pen=sprite.getContext('2d');
+  pen.fillStyle=color;pen.strokeStyle=OUTC;pen.lineWidth=2.6;pen.lineJoin='round';
+  pen.beginPath();
+  for(const [x,y] of starOutline)pen.lineTo(20+x*17,20+y*17);
+  pen.closePath();pen.fill();pen.stroke();
+  impactSprites.set(color,sprite);
+  return sprite;
+}
 function starPath(x,y,r){
   ctx.beginPath();
   for(let i=0;i<starOutline.length;i++)ctx.lineTo(x+starOutline[i][0]*r,y+starOutline[i][1]*r);
@@ -4137,7 +4201,6 @@ function drawJumpMotion(){
 }
 function drawParts() {
   for (const q of parts) {
-    if (q.type === 'burst') continue;
     const a = P(q.x, q.y, q.z), f = q.t / q.life;
     const margin=Math.max(4,q.size*a.s*2.2+3);
     if(a.x < -margin || a.x > w+margin || a.y < -margin || a.y > h+margin)continue;
@@ -4149,7 +4212,12 @@ function drawParts() {
       const rr = q.size * a.s * (.3 + f * 1.5); ctx.beginPath(); ctx.ellipse(a.x, a.y, rr, rr * .8, 0, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
     } else if (q.type === 'star') {
       ctx.globalAlpha = 1 - f * f; ctx.fillStyle = q.col; ctx.strokeStyle = OUTC; ctx.lineWidth = 1.2; ctx.lineJoin = 'round';
-      starPath(a.x, a.y, Math.max(2.5, q.size * a.s * 0.9) * (1 - f * 0.4)); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
+      const radius=Math.max(2.5,q.size*a.s*.9)*(1-f*.4);
+      if(crowdedBattle()){
+        const side=radius*40/17;
+        ctx.drawImage(impactSprite(q.col),a.x-side*.5,a.y-side*.5,side,side);
+      }else{starPath(a.x,a.y,radius);ctx.fill();ctx.stroke();}
+      ctx.globalAlpha=1;
     } else {
       ctx.globalAlpha = f > 0.8 ? (1 - f) * 5 : 1; ctx.fillStyle = q.col;
       ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(q.rot); const sz = Math.max(2, q.size * a.s); ctx.fillRect(-sz, -sz * .5, sz * 2, sz); ctx.restore(); ctx.globalAlpha = 1;
@@ -4187,9 +4255,10 @@ function paintLabel(text,color,x,y,size){
 }
 function drawDizzy() {                                   // 躺平的人头顶转小星星
   for (const p of people) {
-    if (p.st !== 2 || p.lieT > 3.2) continue;
+    const crowded=crowdedBattle();
+    if(p.st!==2 || p.lieT>(crowded?.9:3.2))continue;
     const fade = p.lieT < 2.6 ? 1 : (3.2 - p.lieT) / 0.6;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < (crowded?1:3); i++) {
       const an = gtime * 5 + i * TAU / 3, q = P(p.x + Math.cos(an) * 9, p.y + Math.sin(an) * 9, 14 + 4 * Math.sin(an));
       if(q.x < -6 || q.x>w+6 || q.y < -6 || q.y>h+6)continue;
       ctx.globalAlpha = fade; ctx.fillStyle = '#ffe44d'; ctx.strokeStyle = OUTC; ctx.lineWidth = 1; starPath(q.x, q.y, 4.5); ctx.fill(); ctx.stroke();
@@ -4317,11 +4386,14 @@ function refreshScore() {
     else if (l.k === 'combo') { big = Math.min(l.v, RUN.chains); small = '/' + l.v + '次'; }
     else { big = Math.min(l.v, objProgress()); small = '/' + l.v; }
   } else { big=score; small='分'; }
+  scoreDirty=false;
+  const label=String(big)+small;
+  if(scoreEl.getAttribute('aria-label')===label)return;
   scoreEl.classList.toggle('wide',String(big).length>=5);
   scoreEl.childNodes[0].nodeValue=big>=100000?Math.floor(big/1000)/10+'万':big;
   scoreEl.lastElementChild.textContent=small;
-  scoreEl.setAttribute('aria-label',String(big)+small);
-  scorePulse.cancel();scorePulse.play();scoreDirty=false;
+  scoreEl.setAttribute('aria-label',label);
+  if(!crowdedBattle() || scorePulse.playState!=='running'){scorePulse.cancel();scorePulse.play();}
 }
 let _lastPend=false,lastFever=-1,lastGrab=-1,lastMobMax=-1,lastBossLabel='';
 let _subTxt = '', _lastCoin = -1, _lastXp = -1, _lastSec = -1, _lastWbar = '';
@@ -4399,8 +4471,10 @@ function updateHud() {
 /* ---------- 一局的开始 / 重置 ---------- */
 function resetGame() {
   streetProps.clear();treeBeds.clear();propDamage.clear();propRow=null;
+  damagedLots.clear();lotMeshes.clear();
   resetEncounters();resetPowerUps();RUN.netSnare=0;
   people = []; parts = []; pickups = []; bombs = [];
+  impactCooldown=impactFlashCooldown=0;
   noticeUntil=0;noticePriority=0;
   toastEl.classList.remove('show');$('wave').classList.remove('show');
   score = 0; gtime = 0; ptime = 0; combo = 0; comboT = 0; maxCombo = 0; grabN = 0; shake = 0; hitstop = 0; spawnT = 0; liftT = 0;
