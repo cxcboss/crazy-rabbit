@@ -486,21 +486,26 @@ button:focus-visible, #hud #pauseBtn:focus-visible {
 #hud #toast,#hud #wave {top:calc(var(--hud-top) + 150px)}
 #hud.boss-present #toast,#hud.boss-present #wave {top:calc(var(--hud-top) + 198px)}
 #wave b {letter-spacing:.095em}
-#attackDock {--shove-size:59px}
-#shoveBtn {
-  position:absolute;right:calc(var(--spin-size) + 10px);bottom:calc(20px + (var(--spin-size) - var(--shove-size))/2);
-  width:var(--shove-size);height:var(--shove-size);gap:3px;
+#attackDock {--roll-size:59px}
+#rollBtn {
+  position:absolute;right:calc(var(--spin-size) + 10px);bottom:calc(20px + (var(--spin-size) - var(--roll-size))/2);
+  width:var(--roll-size);height:var(--roll-size);gap:3px;
 }
-#shoveBtn:not(.cooling) {--face:#c0dbea;--rim:#dfedf2;--base:#5b788b}
-#shoveBtn strong {font-size:12px}
-#shoveBtn small {font-size:10px}
-.shoveMark {
-  width:21px;height:13px;background:currentColor;
-  clip-path:polygon(0 35%,52% 35%,52% 0,100% 50%,52% 100%,52% 65%,0 65%,13% 50%);
+#rollBtn:not(.cooling) {--face:#c0dbea;--rim:#dfedf2;--base:#5b788b}
+#rollBtn strong {font-size:12px}
+#rollBtn small {font-size:10px}
+.rollMark {
+  position:relative;width:15px;height:15px;border:2px solid currentColor;
+  border-left-color:transparent;border-radius:50%;transform:rotate(-23deg);
+}
+.rollMark::after {
+  content:"";position:absolute;left:-3px;bottom:-1px;
+  border-top:4px solid transparent;border-bottom:4px solid transparent;border-right:6px solid currentColor;
+  transform:rotate(62deg);
 }
 @media(max-width:350px){
-  #attackDock {--shove-size:52px}
-  #shoveBtn {right:calc(var(--spin-size) + 7px);gap:2px}
+  #attackDock {--roll-size:52px}
+  #rollBtn {right:calc(var(--spin-size) + 7px);gap:2px}
   #boss {top:calc(var(--hud-top) + 145px)}
 }
 @media(prefers-reduced-motion:reduce){

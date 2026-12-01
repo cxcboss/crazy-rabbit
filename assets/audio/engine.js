@@ -259,10 +259,10 @@ const sfx = {
     foley('swish', 0.72, 1.63);
     foley('squeak', 0.30, 1.31, 0.055);
   },
-  shove() {
-    if (!soundGate('shove', 0.16)) return;
-    foley('swish', 0.62, 1.06);
-    foley('paw', 0.48, 0.93, 0.034);
+  roll() {
+    if (!soundGate('roll', 0.16)) return;
+    foley('swish', 0.62, 1.14);
+    foley('paw', 0.48, 0.93, 0.18);
   },
   toss(net) {
     if (!soundGate('toss', 0.15)) return;

@@ -308,7 +308,7 @@ function drawRescueSignal(cue){
   ctx.beginPath();ctx.moveTo(pointer-6,base-1);ctx.lineTo(pointer,base+8);ctx.lineTo(pointer+8,base-1);
   ctx.stroke();ctx.fill();
   paintLabel('救救我！','#fff9e5',center,base-height+16,21);
-  if(showAction)paintLabel('推撞开门','#ffdfae',center,base-13,13);
+  if(showAction)paintLabel('滚动开门','#ffdfae',center,base-13,13);
 }
 function drawEncounterLabels(cue){
   if(state!=='play')return;

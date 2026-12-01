@@ -40,8 +40,14 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
     await page.locator('#btnEndless').tap();
     await page.locator('#briefCard [data-m="0"]').tap();
     await page.locator('#helpClose').tap();
-    await page.locator('#shoveBtn').tap();
-    assert.ok(await page.evaluate(() => rabbit.shoveCD > 0));
+    const rollButton=page.getByRole('button',{name:'滚动',exact:true});
+    await rollButton.tap();
+    assert.ok(await page.evaluate(() => ROLL.t > 0 && ROLL.cd > 0));
+    await page.waitForFunction(() => !ROLL.t && !ROLL.cd);
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.press('KeyF');
+    await page.keyboard.up('ArrowRight');
+    assert.ok(await page.evaluate(() => ROLL.t > 0 && ROLL.dx > .95));
 
     // Deterministic interactions use the same gameplay functions as the frame loop.
     await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
@@ -71,10 +77,14 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
         rabbit.yaw = Math.atan2(target.x - rabbit.x, target.y - rabbit.y);
         releaseControls();
       }
-      function shove(target) {
+      function rollAt(target, done) {
         face(target);
-        rabbit.shoveCD = 0;
-        useShove();
+        ROLL.cd = 0;
+        useRoll();
+        for(let i=0;i<110 && ROLL.t>0;i++){
+          update(1/60);
+          if(done?.())break;
+        }
       }
       function preserveRandom(value, fn) {
         const random = Math.random;
@@ -93,11 +103,10 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
       require(block.blocker?.cage === wood && block.nx === 1 &&
         rabbit.x >= wood.x + wood.style.halfWidth + 6 + BODY_CLEARANCE - .01, '高速横移也被笼子挡住');
       draw();
-      require(nearEncounterCue()?.close && labelCache.has('#ffdfae|推撞开门'), '靠近才显示推撞提示');
-      face({x:rabbit.x+75,y:rabbit.y});
-      preserveRandom(.1, () => useShove());
+      require(nearEncounterCue()?.close && labelCache.has('#ffdfae|滚动开门'), '靠近才显示滚动提示');
+      preserveRandom(.1, () => rollAt(wood,()=>wood.hp===0));
       require(wood.hp === 0 && kits[0]?.mode === 'follow' &&
-        toastEl.textContent.includes('帮忙') && moment.kind==='rescue', '背对笼子也能一键解救，首次救援触发特写');
+        toastEl.textContent.includes('帮忙') && moment.kind==='rescue', '滚动碰到笼子开门，首次救援触发特写');
       require(kits.length===wood.occupants.length && kits.length===3 && new Set(kits.map(k=>k.variety)).size===3,
         '第一只兔笼里看见的三只不同花色小兔全部获救');
       step(tickKits,.74);
@@ -118,8 +127,8 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
         fresh();
         const cage = cageOf(kind);
         place(cage.x - cage.side*94,cage.y);
-        preserveRandom(.98, () => shove(cage));
-        require(cage.hp===0 && kits[0]?.mode==='escape', '靠近一次推撞直接打开 '+kind+' 笼');
+        preserveRandom(.98, () => rollAt(cage,()=>cage.hp===0));
+        require(cage.hp===0 && kits[0]?.mode==='escape', '一次滚动接触打开 '+kind+' 笼');
       }
       const counts=new Set();
       for(let row=-4;row<=4;row++){
@@ -141,8 +150,42 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
       fresh();
       const ball = [...marbles.values()].find(item=>item.row>=0);
       place(ball.x, ball.y - 57);
-      shove(ball);
+      rollAt(ball,()=>Math.hypot(ball.vx,ball.vy)>300);
       require(Math.hypot(ball.vx,ball.vy)>300, '撞击丸仍可单独推滚');
+
+      fresh();
+      place(0,3);
+      const targets=[newPerson(151,-22,0),newPerson(245,26,1),newPerson(200,-102,0)];
+      for(const p of targets)p.sp=0;
+      people=targets;
+      face({x:150,y:3});
+      useRoll();
+      require(ROLL.t===ROLL_DURATION && rabbit.y===3 && targets[0].st===0,'滚动从原地起手，命中随实际位移发生');
+      for(let i=0;i<10;i++)update(.033);
+      draw();
+      require(_RW[5]<-.65 && RA.tuck>.99,'兔子收起耳朵并向前翻到倒立');
+      require(targets[0].st===1 && rabbit.spring>0,'滚动击飞首个目标后出现短促压缩回弹');
+      for(let i=0;i<12;i++)update(.033);
+      draw();
+      require(!ROLL.t && _RW[5]>0 && rabbit.x>290 && targets[0].st===1 && targets[1].hp===1 && targets[2].hp===1,
+        '30 FPS 模拟中连续命中沿途目标，重型目标扣一次血，路线外的目标安全');
+      useRoll();
+      require(ROLL.t===0 && ROLL.cd>0,'滚动后进入冷却');
+
+      fresh();
+      place(0,3);
+      RA.fid=-1;RA.fidT=10;
+      keys.ArrowRight=true;
+      step(update,.1);
+      require(Math.hypot(rabbit.vx,rabbit.vy)>130,'按下方向后迅速起步');
+      step(update,.24);
+      const chestHeight=[];
+      for(let i=0;i<22;i++){
+        update(1/60);pushRabbit();
+        chestHeight.push(_RW[13]+_RW[5]*36);
+      }
+      require(Math.max(...chestHeight)-Math.min(...chestHeight)<14,'快步保持贴地，胸口起伏受控');
+      releaseControls();
 
       for(let map=0;map<4;map++){
         fresh(map);
@@ -162,10 +205,16 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
 
       fresh();
       const shed = [...streetProps.values()].find(prop => prop.row === 0 && prop.def.shape === 'shed');
-      place(shed.x, shed.y - 68);
-      shove(shed);
+      // Place the real shed in an open lane so the nearby cage cannot intercept the roll.
+      shed.x=140;shed.y=3;
+      const hitShed=()=>{
+        place(shed.x-85,shed.y);
+        const previous=shed.hp;
+        rollAt(shed,()=>shed.hp<previous);
+      };
+      hitShed();
       require(shed.hp === 4 && shed.shake > 0, '小屋首击裂开并晃动');
-      for(let i=0;i<4;i++){step(updateStreetProps,.32);shove(shed);}
+      for(let i=0;i<4;i++){step(update,.75);hitShed();}
       require(shed.hp === 0 && shed.flight > 0 && looseDebris.length >= 6, '小屋第五击脱离地面并留下碎片');
       const bystander=newPerson(shed.x+shed.vx*.12,shed.y+shed.vy*.12,0);
       people=[bystander];
@@ -178,15 +227,38 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
       people=Array.from({length:88},(_,i)=>newPerson((i%9)*12,90+Math.floor(i/9)*12,0));
       for(let i=0;i<32;i++)knockOut(people[i],1,0,810,false);
       require(parts.length<105 && people.slice(0,32).every(p=>p.st===1),'密集击打保留全部击飞并限制装饰粒子');
-      hitstop=0;knockOut(people[32],1,0,810,false);
-      require(hitstop===0 && impactCooldown>0,'混战中的下一次普通击打不会重新冻结动作');
+      require(hitstop===0,'混战普通命中持续推进动作');
+      require(parts.filter(p=>p.type==='hitArc').length===1 && !parts.some(p=>p.type==='star'),
+        '同帧大量命中只绘制一束弧光，无星星叠加');
+      fresh();
+      place(0, 0);
+      RUN.grace=1000; RUN.lvl=25;
+      people=Array.from({length:88},(_,i)=>{
+        const radius=[54,82,111,140][Math.floor(i/24)], angle=i*.662;
+        const p=newPerson(Math.cos(angle)*radius,Math.sin(angle)*radius,i%7===0?1:0);
+        p.sp=0;
+        return p;
+      });
+      preserveRandom(.51,()=>{
+        trySpin();
+        let interrupted=0;
+        for(let i=0;i<90;i++){
+          const previousTime=gtime;
+          update(1/60);
+          if(gtime-previousTime<.0166)interrupted++;
+        }
+        require(RUN.ko>=20 && interrupted===0,'88 人旋风击中和连锁击飞时保持逐帧转动');
+      });
       fresh();
       const building=Street.buildings(0)[1],target={x:building.x0+32,y:building.y0};
-      place(target.x,target.y-83);
       const initial=bakeLot(building,true), originalRoof=initial.parts.find(p=>p.batch===BB.vault)?.data;
-      for(let i=0;i<7;i++){gtime+=.5;shove(target);}
+      place(target.x,target.y-83);rollAt(target,()=>ROLL.blocked);
+      require(ROLL.blocked && rabbit.vy< -10 && rabbit.vy>= -94 && rabbit.spring>0,'滚动撞墙后小幅反弹和压缩');
+      step(update,.7);
+      for(let i=0;i<6;i++){place(target.x,target.y-83);gtime+=.5;rollAt(target);}
       const scars=damagedLots.get(lotAddress(building)),section=[...scars.values()][0];
-      require(scars.size===1 && section.hits===section.strength,'同一个墙面多次推撞只击穿对应一段');
+      require(ROLL.blocked && rabbit.y<=target.y-BODY_CLEARANCE+.01 && scars.size===1 && section.hits===section.strength,
+        '滚动撞到实体墙会停下，多次命中只击穿对应一段');
       const rebuilt=bakeLot(building,true);
       const cut=facadeCuts(scars)[0];
       const solidAt=(lot,point)=>lot.parts.find(p=>p.batch===BB.bld).data.some((_,i,data)=>
@@ -195,7 +267,7 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
       require(solidAt(initial,point) && !solidAt(rebuilt,point),'受击墙段凹进去，真实几何挖空');
       require(!originalRoof || rebuilt.parts.find(p=>p.batch===BB.vault).data.every((v,i)=>v===originalRoof[i]),
         '局部破坏保留上层屋顶');
-      place(target.x+64,target.y-72);gtime+=1;shove({x:target.x+64,y:target.y});
+      place(target.x+64,target.y-72);gtime+=1;rollAt({x:target.x+64,y:target.y});
       require(scars.size>1,'移动到隔壁开间能单独打坏第二段墙');
       fresh();place(0,3);
       const shooter = newPerson(0, 155, 8);
@@ -216,6 +288,14 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
       throwStreetShot(shooter, straight('foam'));
       step(tickStreetShots, .82);
       require(shooter.st === 1 && rabbit.hp === 91, '金钟罩也可反弹弹丸');
+
+      fresh();place(0,3);
+      const rollingShooter=newPerson(160,3,8);
+      rollingShooter.sp=0;people=[rollingShooter];
+      throwStreetShot(rollingShooter,{kind:'foam',ux:-1,uy:0});
+      const foam=shots[0];
+      rollAt(rollingShooter,()=>foam.friendly);
+      require(foam.friendly && rabbit.hp===100,'滚动正面撞到泡泡弹会将它反弹');
 
       fresh();
       place(0, 30);

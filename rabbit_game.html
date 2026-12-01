@@ -244,7 +244,7 @@ button{font-family:inherit;cursor:pointer}
 #achToast{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);transform:translate(-50%,-140%);z-index:30;background:var(--o);color:#ffe45e;border:3px solid #ffe45e;border-radius:16px;padding:9px 16px;font:900 14px/1.3 sans-serif;text-align:center;transition:transform .35s cubic-bezier(.2,1.4,.4,1);pointer-events:none;white-space:nowrap}
 #achToast:not(.show){visibility:hidden}#achToast.show{transform:translate(-50%,0)}
 </style>
-<link rel="stylesheet" href="assets/ui/arcade.css">
+<link rel="stylesheet" href="assets/ui/arcade.css?v=roll-1">
 </head>
 <body>
 <div id="game" tabindex="-1" aria-label="兔耳狂拍游戏">
@@ -278,7 +278,7 @@ button{font-family:inherit;cursor:pointer}
       <button id="spinBtn" class="actionKey" type="button" aria-label="发动旋风">
         <span class="pawMark" aria-hidden="true"><i class="toe"></i><i class="toe middle"></i><i class="toe end"></i><i class="pawPad"></i></span><span class="actionLabel"><strong>旋风</strong><small></small></span><kbd class="keyCap" aria-hidden="true">空格</kbd>
       </button>
-      <button id="shoveBtn" class="actionKey" type="button" aria-label="推撞"><i class="shoveMark" aria-hidden="true"></i><span class="actionLabel"><strong>推撞</strong><small></small></span><kbd class="keyCap" aria-hidden="true">F</kbd></button>
+      <button id="rollBtn" class="actionKey" type="button" aria-label="滚动"><i class="rollMark" aria-hidden="true"></i><span class="actionLabel"><strong>滚动</strong><small></small></span><kbd class="keyCap" aria-hidden="true">F</kbd></button>
       <div id="fev" aria-label="狂热进度"><span>狂热</span><b><i></i></b></div>
     </div>
   </div>
@@ -369,10 +369,10 @@ button{font-family:inherit;cursor:pointer}
       <h3>玩法</h3>
       <ul>
         <li>拖动左下摇杆，急转弯甩耳。也能从下半屏空地起拖。拐进横巷能绕楼，借墙反弹能接连击。</li>
-        <li>点「旋风」清场，上方释放特技。看到「救救我！」就靠过去点「推撞」开笼。</li>
+        <li>点「旋风」清场。点「滚动」向前翻跟斗，撞飞路人或撞开兔笼。</li>
         <li>靠近胡萝卜即可拾取。连续拍飞会进入狂热，升级时选一张成长卡。</li>
         <li>遇到红色冲锋线就横移；持盾路人要绕到侧后方，或用旋风、特技破防。</li>
-        <li>泡泡弹可用甩耳、旋风、推撞或金钟罩反弹。看到捕网先横移。</li>
+        <li>泡泡弹可用甩耳、旋风、滚动或金钟罩反弹。看到捕网先横移。</li>
         <li>闯关有三波。无尽从 2 分 30 秒起出现 Boss，此后每 90 秒再来一只。</li>
       </ul>
       <button class="btn red" id="helpClose">知道啦</button>
@@ -384,11 +384,11 @@ button{font-family:inherit;cursor:pointer}
 <script src="assets/rabbit/hero-mesh.js"></script>
 <script src="assets/rabbit/hero-render.js"></script>
 <script src="assets/audio/samples.js"></script>
-<script src="assets/audio/engine.js"></script>
+<script src="assets/audio/engine.js?v=roll-1"></script>
 <script src="assets/rabbit/building-damage.js"></script>
-<script src="assets/rabbit/encounters.js?v=block2"></script>
-<script src="assets/rabbit/power-ups.js?v=block2"></script>
-<script src="assets/rabbit/encounter-art.js?v=block2"></script>
+<script src="assets/rabbit/encounters.js?v=roll-1"></script>
+<script src="assets/rabbit/power-ups.js?v=roll-1"></script>
+<script src="assets/rabbit/encounter-art.js?v=roll-1"></script>
 <script src="assets/rabbit/laser-art.js?v=hero-1"></script>
 <script id="street-rules">
 'use strict';
@@ -684,7 +684,7 @@ window.addEventListener('keydown',e=>{
     if(state!=='play' || e.target.closest?.('button'))return;
     e.preventDefault();trySpin();
   }else if(e.code==='KeyE' || e.code==='ShiftLeft' || e.code==='KeyJ')useSpecial();
-  else if(e.code==='KeyF' && !e.repeat)useShove();
+  else if(e.code==='KeyF' && !e.repeat)useRoll();
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 const STREET_CAMERA_YAW = .17;
@@ -974,20 +974,19 @@ function addCarrots(n) { SAVE.carrots += n; SAVE.earned += n; }
 let state = 'menu';            // menu | play | lifted | over
 let score = 0, gtime = 0, ptime = 0, combo = 0, comboT = 0, maxCombo = 0;
 let shake = 0, hitstop = 0, grabN = 0, liftT = 0, spawnT = 0, demoT = 0;
-const rabbit = { x: 0, y: 0, vx: 0, vy: 0, face: 0, bob: 0, z: 0, spin: 0, spinCD: 0, earUp: 1, sq: 0, hurt: 0, joy: 0, yaw: Math.PI, hp:RABBIT_HP, hitGuard:0, size:1, rage:0, laser:0, shoveCD:0 };
+const rabbit = { x: 0, y: 0, vx: 0, vy: 0, face: 0, bob: 0, z: 0, spin: 0, spinCD: 0, earUp: 1, sq: 0, hurt: 0, joy: 0, yaw: Math.PI, hp:RABBIT_HP, hitGuard:0, size:1, rage:0, laser:0 };
 let trail = [];                // 兔子走过的红色路径点
 const EN=10, EL=12.25;
+const WALK_SPEED=201;
+const STEP_LIFT=5.8;
 const BODY_CLEARANCE=53, EAR_CLEARANCE=24;  // Includes the paws/ear width and projecting shop awnings.
 const ears=[-1,1].map(side=>({side,pts:Array.from({length:EN},()=>({x:0,y:0,h:0,px:0,py:0,sp:0,ux:0,uy:0,uh:1})),hist:[]}));
 const earJoints=[{x:16,y:-3,h:86},{x:-16,y:-3,h:86}];
 let people = [], parts = [];
-let impactCooldown=0, impactFlashCooldown=0;
+let impactFlashCooldown=0;
 function crowdedBattle(){return state==='play' && (people.length>=46 || parts.length>=105);}
 function impactPause(duration){
-  if(!crowdedBattle()){hitstop=Math.max(hitstop,duration);return;}
-  if(impactCooldown>0)return;
-  hitstop=Math.max(hitstop,duration*.52);
-  impactCooldown=.23;
+  if(!crowdedBattle() && ROLL.t<=0)hitstop=Math.max(hitstop,duration);
 }
 function accentCount(n){
   if(!crowdedBattle())return n;
@@ -1021,7 +1020,7 @@ function resetEars() {
 function trySpin(){
   if((state!=='play' && state!=='menu') || (state==='play' && (paused || cardOpen))) return;
   const r=rabbit;
-  if(r.spin>0 || r.spinCD>0) return;
+  if(r.spin>0 || r.spinCD>0 || ROLL.t>0) return;
   r.spinDir=r.turnMemory>0?r.turnDir:-r.lastSpinDir;
   r.lastSpinDir=r.spinDir;r.turnMemory=0;r.spinSpan=PERK.spinT;
   r.spin=r.spinSpan;r.spinCD=PERK.spinCD;
@@ -1277,6 +1276,7 @@ function moveRabbitOnStreet(dx,dy){
   return Street.move(rabbit,dx,dy,radius,state==='play'?cageColliders:undefined);
 }
 function updateRabbit(dt) {
+  const rolling=ROLL.t>0, advancing=rolling && !ROLL.blocked;
   let [ix, iy] = (state === 'play') ? inputVec() : [0, 0];
   if (state === 'menu' && menuMode === 'demo') {   // 演示模式：自动画圈 + 周期性旋风
     demoT += dt;
@@ -1284,27 +1284,47 @@ function updateRabbit(dt) {
     if (dph > 3.6) { ix = Math.cos(demoT * 1.35) * 0.7; iy = Math.sin(demoT * 1.9) * 0.6; if (dph - dt <= 3.6) trySpin(); }
   }
   const slow = Math.max(0.42, 1 - 0.065 * grabN) * (SK.q > 0 ? 0.35 : 1) * (RUN.slowT>0?.53:1) * (RUN.netSnare>0?.52:1);
-  const max = 185 * slow * PERK.speed * (rabbit.rage>0?1.2:1);
+  const max = WALK_SPEED * slow * PERK.speed * (rabbit.rage>0?1.2:1);
   let tvx = ix * max, tvy = -iy * max * 1.25;   // 屏幕 y 反向 + 俯视角压缩补偿
-  let k = Math.min(1, dt * MAPMOD.fric);
+  let k = 1-Math.exp(-dt * MAPMOD.fric * 1.27);
   if (SK.dash > 0) { tvx = SK.dx * 470; tvy = SK.dy * 470; k = Math.min(1, dt * 30); }       // 冲刺：强制高速
+  if(rolling){
+    const age=ROLL_DURATION-ROLL.t;
+    const drive=440+82*sstep(0,.16,age), brake=1-.70*sstep(ROLL_DURATION-.16,ROLL_DURATION,age);
+    const traction=(RUN.netSnare>0?.65:1)*(RUN.slowT>0?.70:1);
+    const speed=advancing?drive*brake*traction:0;
+    tvx=ROLL.dx*speed;tvy=ROLL.dy*speed;k=1-Math.exp(-dt*(advancing?32:12));
+  }
   if (state === 'menu' && menuMode === 'still') { tvx = tvy = 0; rabbit.x *= 0.9; rabbit.y *= 0.9; }
   rabbit.vx += (tvx - rabbit.vx) * k; rabbit.vy += (tvy - rabbit.vy) * k;
-  const contact=moveRabbitOnStreet(rabbit.vx*dt,rabbit.vy*dt);
-  if(SK.dash>0 && contact.blocker?.kind!==undefined)strikeFacade(contact.blocker,rabbit.x,rabbit.y,28);
-  if(SK.dash>0 && contact.blocker?.cage)hitCage(contact.blocker.cage);
+  const fromX=rabbit.x, fromY=rabbit.y, moveDt=rolling?Math.min(dt,ROLL.t):dt;
+  const contact=moveRabbitOnStreet(rabbit.vx*moveDt,rabbit.vy*moveDt);
+  if(SK.dash>0 || advancing){
+    if(contact.blocker?.kind!==undefined)strikeFacade(contact.blocker,rabbit.x,rabbit.y,28);
+    if(contact.blocker?.cage)hitCage(contact.blocker.cage);
+  }
   const obstacle=state==='play'?propContact(rabbit):null;
   const nx=contact.nx || obstacle?.nx || 0, ny=contact.ny || obstacle?.ny || 0;
   const normal=Math.hypot(nx,ny), ux=nx/(normal||1),uy=ny/(normal||1);
   const impact=Math.max(0,-rabbit.vx*ux-rabbit.vy*uy);
+  if(advancing){
+    const struck=rollHits(fromX,fromY);
+    if(impact>0){
+      ROLL.blocked=true;
+      rollDust(2);
+    }else if(struck){
+      rabbit.vx*=.87;rabbit.vy*=.87;
+      rabbit.springV=Math.min(3,rabbit.springV+1.7);
+    }
+  }
   if(normal && impact>0){
     const sameFace=ux*rabbit.bumpX+uy*rabbit.bumpY>.75;
     const fresh=!sameFace || !rabbit.wallHeld;
-    const rebound=state==='play' && fresh?impact*clamp((impact-24)/430,.06,.56):0;
+    const rebound=advancing?Math.min(94,impact*.21):state==='play' && fresh?impact*clamp((impact-24)/430,.06,.56):0;
     rabbit.vx+=(impact+rebound)*ux;rabbit.vy+=(impact+rebound)*uy;
-    if(state==='play' && fresh){
+    if(state==='play' && (fresh || advancing)){
       rabbit.bumpX=ux;rabbit.bumpY=uy;rabbit.wallHeld=true;rabbit.bumpPose=1;
-      rabbit.springV+=clamp(impact/70,.22,5);
+      rabbit.springV+=advancing?clamp(impact/180,.45,2.8):clamp(impact/70,.22,5);
       if(impact>55){sfx.wall(impact);rabbit.recoil=Math.max(rabbit.recoil,Math.min(.95,impact/330));}
       if(SK.dash>0) SK.dash=0;
     }
@@ -1342,16 +1362,16 @@ function updateRabbit(dt) {
       }
     }
     r.yaw=nextYaw;
-  }else{
+  }else if(!rolling){
     const wantYaw=rabbit.bumpPose>.5?rabbit.yaw:sp>25?Math.atan2(rabbit.vx,rabbit.vy):state==='menu'?Math.PI:rabbit.yaw;
     let dyaw=wantYaw-rabbit.yaw;
     dyaw-=Math.round(dyaw/TAU)*TAU;
-    rabbit.yaw+=dyaw*Math.min(1,dt*(sp>25?10:4));
+    rabbit.yaw+=dyaw*(1-Math.exp(-dt*(sp>25?15:5)));
   }
   rabbit.turnMemory=Math.max(0,rabbit.turnMemory-dt);
   rabbit.turnArc*=Math.exp(-dt*3);
   const intent=Math.atan2(ix,-iy);
-  if(sp>40 && (ix || iy)){
+  if(!rolling && sp>40 && (ix || iy)){
     if(rabbit.inputYaw!==null){
       const bend=Math.atan2(Math.sin(intent-rabbit.inputYaw),Math.cos(intent-rabbit.inputYaw));
       if(Math.abs(bend)<2.98) rabbit.turnArc+=bend;
@@ -1369,16 +1389,16 @@ function updateRabbit(dt) {
     if(Math.floor(Math.abs(rabbit.twirl)/TAU)>previousTurn && age<duration-.18) sfx.turnBeat(rabbit.spinDir);
     if(rabbit.spin<=dt) sfx.settle();
   }else rabbit.twirl=0;
-  if(sp>12 && rabbit.spin<=0){
+  if(!rolling && sp>12 && rabbit.spin<=0){
     const lastStep=Math.floor(rabbit.gait);
-    const cadence=1.05+sp*.010, oldGait=rabbit.gait;
+    const cadence=1.16+sp*.013, oldGait=rabbit.gait;
     rabbit.gait+=dt*cadence;
     const land=lastStep%2===0?.84:.74;
     if(oldGait<lastStep+land && rabbit.gait>=lastStep+land && SK.q<=0){
-      const dropSpeed=(lastStep%2===0?16:7)*Math.PI*cadence*clamp(sp/185,0,1)/(lastStep%2===0?.62:.45);
-      rabbit.springV+=clamp(dropSpeed/125,0,1.65);
+      const dropSpeed=STEP_LIFT*Math.PI*cadence*clamp(sp/WALK_SPEED,0,1);
+      rabbit.springV+=clamp(dropSpeed/140,0,.65);
     }
-    if(Math.floor(rabbit.gait)>lastStep && state==='play') sfx.foot(Math.floor(rabbit.gait)%2,sp/185);
+    if(Math.floor(rabbit.gait)>lastStep && state==='play') sfx.foot(Math.floor(rabbit.gait)%2,sp/WALK_SPEED);
   }
   rabbit.recoil=Math.max(0,rabbit.recoil-dt*4.5);
   rabbit.glint=Math.max(0,rabbit.glint-dt);
@@ -1454,6 +1474,11 @@ function addPart(type, x, y, z, vx, vy, vz, life, col, size) {
 }
 function dust(x, y, z, n) { n=accentCount(n); for (let i = 0; i < n; i++) addPart('dust', x + rnd(-8, 8), y + rnd(-8, 8), z, rnd(-60, 60), rnd(-60, 60), rnd(10, 60), rnd(0.35, 0.7), '#e9e2cf', rnd(7, 15)); }
 function stars(x, y, z, n) { n=accentCount(n); for (let i = 0; i < n; i++) addPart('star', x, y, z, rnd(-130, 130), rnd(-130, 130), rnd(120, 300), rnd(0.5, 0.9), pick(['#ffe44d', '#fff', '#ff9ad5', '#7df']), rnd(6, 11)); }
+function hitArc(x,y,z,dx,dy,size){
+  if(crowdedBattle() && impactFlashCooldown>0)return;
+  impactFlashCooldown=.095;
+  addPart('hitArc',x,y,z,dx*45,dy*45,14,.17,'',size);
+}
 function confetti(n) { n=accentCount(n); for (let i = 0; i < n; i++) addPart('conf', rabbit.x + rnd(-60, 60), rabbit.y + rnd(-40, 40), rnd(120, 220), rnd(-90, 90), rnd(-90, 90), rnd(0, 120), rnd(1.6, 2.6), pick(['#ff4d6d', '#ffd23f', '#3fd10a', '#4dc3ff', '#c77dff']), rnd(4, 7)); }
 
 const COMBO_WORDS = { 8: '8 连拍！', 16: '16 连拍！', 30: '30 连拍！' };
@@ -1475,7 +1500,8 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
   if (p.hp > 0) {                                // 大叔 / Boss：踉跄一下
     const boss = p.type === 4;
     Street.move(p,dx*(boss?8:22),dy*(boss?8:22),13*p.sc); p.hitCD = 0.35;
-    dust(p.x, p.y, 8, 3); sfx.hit(); impactPause(boss ? .05 : .03);
+    hitArc(p.x,p.y,30*p.sc,dx,dy,19*p.sc);
+    dust(p.x, p.y, 8, 2); sfx.hit(); impactPause(boss ? .05 : .03);
     if (boss) onBossHit(p);
     return;
   }
@@ -1486,12 +1512,10 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
   score += p.val + (p.type === 3 ? PERK.goldV : 0); scoreDirty = true; rabbit.joy = 0.55; const crit=onKO(p);
   combo++; comboT = PERK.comboT*(RUN.mode==='endless'?runPressure().combo:1); if (combo > maxCombo) maxCombo = combo; onCombo(combo);
   sfx.hit(power,bowl); if (power > 650 && Math.random() < 0.6) sfx.fly();
-  shake = Math.min(0.5, shake + 0.07 + (power > 700 ? 0.06 : 0)); impactPause(.035);
-  stars(p.x, p.y, 30 * p.sc, p.type === 3 ? 10 : 4); dust(p.x, p.y, 10, 3);
-  if(!crowdedBattle() || impactFlashCooldown<=0){
-    addPart('ring',p.x,p.y,8,0,0,0,.35,'#fff',34);
-    impactFlashCooldown=.12;
-  }
+  const shakeLimit=crowdedBattle()?.29:.5;
+  shake=Math.max(shake,Math.min(shakeLimit,shake+.07+(power>700?.06:0))); impactPause(.035);
+  hitArc(p.x,p.y,30*p.sc,dx,dy,(crit?33:power>800?27:23)*p.sc);
+  dust(p.x, p.y, 10, 2);
   const heavy=crit||power>800;
   if(heavy) rabbit.glint=.28;
   if(COMBO_WORDS[combo] && state==='play'){
@@ -1530,6 +1554,7 @@ function bowling() {
 /* ========== 进入"被抬走"结局 ========== */
 function enterLift() {
   releaseControls();
+  ROLL.t=0;ROLL.hits.clear();
   state = 'lifted'; liftT = 0; combo = 0;
   let idx = 0;
   for (const p of people) if (p.st === 0 || p.st === 3) {
@@ -1542,7 +1567,7 @@ function enterLift() {
 /* ========== 总更新 ========== */
 function update(dt) {
   const realDt = dt;
-  impactCooldown-=realDt;impactFlashCooldown-=realDt;
+  impactFlashCooldown-=realDt;
   advanceMoment(realDt);
   if(RUN.spotlight>0){ RUN.spotlight=Math.max(0,RUN.spotlight-dt); dt*=.52; }
   if(moment.strength>0)dt=Math.min(dt,realDt*(1-.67*moment.strength));
@@ -1620,7 +1645,7 @@ function update(dt) {
         if(wall.ny) p.vy*=-.88;
         if(p.wallT<=0 && Math.hypot(p.vx,p.vy)>165){
           if(wall.blocker && p.z<82)strikeFacade(wall.blocker,p.x,p.y,p.z+15);
-          p.wallT=.62; p.vz=Math.min(55,p.vz); stars(p.x,p.y,Math.max(15,p.z),4);
+          p.wallT=.62; p.vz=Math.min(55,p.vz); dust(p.x,p.y,Math.max(9,p.z),2);
           sfx.wall();
         }
       }
@@ -1652,8 +1677,8 @@ function update(dt) {
   }
   if (people.length > 160) { let k = 0; for (let i = 0; i < people.length && people.length > 150; i++) if (people[i].st === 2) { people.splice(i, 1); i--; k++; } }
 
-  if (playing || menu) { earHits(); bowling(); }
-  if(state==='play' && rabbit.earUp<=.5){slapStreetProps();slapFacades();slapEncounters();strikeVehiclesWithEars();}
+  if (playing || menu) { if(ROLL.t<=0)earHits(); bowling(); }
+  if(state==='play' && ROLL.t<=0 && rabbit.earUp<=.5){slapStreetProps();slapFacades();slapEncounters();strikeVehiclesWithEars();}
   if (state==='play') gameTick(dt,realDt);
   if (state === 'win' || state === 'fail') { RUN.endT += dt; tickSpecial(dt); updatePickups(dt); }
 
@@ -1667,6 +1692,17 @@ function update(dt) {
     else { q.vz -= 700 * dt; if (q.z < 0) { q.z = 0; q.vz *= -0.3; q.vx *= 0.6; q.vy *= 0.6; } }
   }
 
+  if(ROLL.t>0){
+    const previousAge=ROLL_DURATION-ROLL.t;
+    ROLL.t=Math.max(0,ROLL.t-dt*(ROLL.blocked?1.55:1));
+    if(!ROLL.blocked && Math.floor(previousAge/.11)<Math.floor((ROLL_DURATION-ROLL.t)/.11)){
+      rollDust(1);
+    }
+    if(!ROLL.t){
+      ROLL.hits.clear();
+      if(!ROLL.blocked)rabbit.springV+=1.15;
+    }
+  }
   if (state==='play' && grabN >= mobMax() && !tryRescue()) endGame();
 }
 /* ========== 玩法层：一局游戏的目标 / 计时 / Boss / 胡萝卜 / 特技 / 局内升级 / 结算 ========== */
@@ -1746,7 +1782,7 @@ function updatePickups(dt) {
 /* ---------- 击飞回调：统计 / 经验 / 掉落 / Boss ---------- */
 function onKO(p) {
   const crit = PERK.crit > 0 && Math.random() < PERK.crit;
-  if (crit) { stars(p.x, p.y, 40 * p.sc, 8); score += p.val; }
+  if (crit) score += p.val;
   RUN.ko++; SAVE.stats.ko++;
   if (p.type === 3) { RUN.gold++; SAVE.stats.gold++; } else if (p.type === 1) { RUN.heavy++; SAVE.stats.heavy++; } else if (p.type === 2) { RUN.kid++; SAVE.stats.kid++; }
   spawnCarrots(p, crit);
@@ -1830,7 +1866,7 @@ function pickCard(id) {
 
 /* ---------- 特技 ---------- */
 function useSpecial() {
-  if (state !== 'play' || SK.cd > 0 || RUN.done || paused || cardOpen) return;
+  if (state !== 'play' || SK.cd > 0 || RUN.done || paused || cardOpen || ROLL.t>0) return;
   const id = SK.id;
   if (id === 'dash') {
     let dx = rabbit.vx, dy = rabbit.vy, d = Math.hypot(dx, dy);
@@ -1934,7 +1970,7 @@ function spawnBoss() {
   waveBanner('Boss 登场！',MAPS[RUN.map].boss,NOTICE.boss);
 }
 
-function vulnerable(){return state==='play' && SK.shield<=0 && SK.dash<=0 && SK.q<=0 && RUN.grace<=0;}
+function vulnerable(){return state==='play' && SK.shield<=0 && SK.dash<=0 && SK.q<=0 && RUN.grace<=0 && (ROLL.t<=0 || ROLL.blocked);}
 function interruptCombo(){combo=0; comboT=0; rabbit.hurt=.45; shake=Math.max(shake,.22);}
 function shoveFrom(x,y,distance){
   const dx=rabbit.x-x,dy=rabbit.y-y,d=Math.hypot(dx,dy);
@@ -2013,10 +2049,6 @@ function startFever() {
 function tickFever(dt) {
   if (FEV.t > 0) {
     FEV.t -= dt; FEV.g = Math.max(0, FEV.t / 7 * 100);
-    if(Math.random()<dt*15){
-      const ear=ears[Math.random()<.5?0:1],tip=ear.pts[EN-1];
-      addPart('star',tip.x,tip.y,tip.h,rnd(-32,32),rnd(-32,32),rnd(45,90),rnd(.22,.45),pick(['#ffe44d','#fff3a0','#ffb347']),rnd(3,6));
-    }
     if(FEV.t<=0){FEV.t=0;FEV.g=0;calcPerk();}
   } else { FEV.idle+=dt; if(FEV.idle>2.5 && FEV.g>0) FEV.g=Math.max(0,FEV.g-6*dt*(RUN.mode==='endless'?runPressure().drain:1)); }
 }
@@ -2095,6 +2127,7 @@ function enterCheer() {
 }
 function finishCommon() {
   releaseControls();
+  ROLL.t=0;ROLL.hits.clear();
   rabbit.rage=0;rabbit.laser=0;beam.on=false;
   FEV.t = 0; FEV.g = 0; calcPerk();
   RUN.done = true; RUN.endT = 0; comboT = 0; combo = 0; SAVE.stats.maxCombo = Math.max(SAVE.stats.maxCombo, maxCombo);
@@ -3690,7 +3723,7 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t 
 
 /* 兔子的渲染动画状态（只影响画面，不影响判定） */
 const RA = { last: 0, dt: 0.016, hop: 0, spin: 0, spinF: 0, lookY: 0, lookX: 0, blinkT: 0, nextBlink: 2, fidT: 4, fid: -1, roll: 0, lastYaw: Math.PI, yawV: 0,
-  mood: 'calm', force: null, freeze: false, earDrp: 0, earWig: 0, flickT: 5, flickPh: 0, flickSide: 1, spinKick: 0 };
+  mood: 'calm', force: null, freeze: false, earDrp: 0, earWig: 0, flickT: 5, flickPh: 0, flickSide: 1, spinKick: 0, tuck:0 };
 const MOOD_DROOP = { calm: 0, grin: 0, fierce: 0, worry: 0.35, panic: 0.7, wail: 0.85 };
 
 function pushRabbit() {
@@ -3701,10 +3734,13 @@ function pushRabbit() {
   const now = performance.now(), dt = clamp((now - RA.last) / 1000, 0, 0.05); RA.last = now; RA.dt = dt;
   _rz += ((lifted ? Math.max(0, r.z - 8) : 0) - _rz) * 0.25;
   const sq = r.sq, mv = clamp(sq, 0, 1), spinning = r.spin > 0, spd = Math.hypot(r.vx, r.vy);
+  const rolling=ROLL.t>0, rollAge=ROLL_DURATION-ROLL.t;
+  const tuck=RA.tuck=rolling?sstep(0,.08,rollAge)*(1-sstep(ROLL_DURATION-.11,ROLL_DURATION,rollAge)):0;
+  const somersault=rolling?TAU*sstep(.036,ROLL_DURATION-.07,rollAge):0;
 
   /* ---- 情绪 ---- */
   let mood = 'calm';
-  if (lifted) mood = 'wail'; else if (spinning || r.rage>0 || r.laser>0) mood = 'fierce';
+  if (lifted) mood = 'wail'; else if (spinning || rolling || r.rage>0 || r.laser>0) mood = 'fierce';
   else if (state === 'play' && grabN >= 5) mood = 'panic'; else if (state === 'play' && grabN >= 2) mood = 'worry'; else if (r.joy > 0) mood = 'grin';
   const posing=state==='menu' && menuMode==='still';
   if (winning || posing) mood = 'grin'; else if (failing) mood = 'worry';
@@ -3719,8 +3755,7 @@ function pushRabbit() {
   if (RA.blinkT > 0) RA.blinkT -= dt;
   const blink=RA.blinkT>0?1-.91*Math.sin(Math.PI*clamp(RA.blinkT/.13,0,1)):1;
 
-  // Alternate a short toe-first shuffle and a longer bounding step. Plant contacts
-  // come from the simulation clock, so footsteps, crouches and paw poses agree.
+  // Keep the chest steady as the feet alternate between a short and a long step.
   if(!RA.freeze) RA.hop=r.gait*TAU;
   const u=(RA.hop/TAU)%1, lead=(Math.floor(RA.hop/TAU)%2===0?1:-1);
   const longStep=lead>0, liftOff=longStep?.22:.29, land=longStep?.84:.74;
@@ -3729,8 +3764,8 @@ function pushRabbit() {
   const cr=(1-sstep(0,liftOff,u))+sstep(land,1,u);
   const hopOn=mv,stride=mv*(.59+.41*mv),landing=sstep(.58,land,u)*(1-sstep(land,1,u));
   const shuffle=lead*Math.sin(Math.PI*u)*stride;
-  let hopY=h*(longStep?16:7)*stride, sqy=1-.20*cr*stride+.09*h*stride,sqx=1+.12*cr*stride-.035*h*stride;
-  let bodyPhi=(.14*cr-.13*h+.12*Math.sin(tAir*Math.PI*2))*mv;
+  let hopY=h*STEP_LIFT*(longStep?1:.68)*stride, sqy=1-.065*cr*stride+.035*h*stride,sqx=1+.045*cr*stride-.018*h*stride;
+  let bodyPhi=(.07+.04*cr-.045*h+.028*Math.sin(tAir*TAU))*mv;
   /* ---- 待机小动作：偶尔原地小跳一下 ---- */
   if ((mood === 'calm' && mv < 0.1 && !lifted) || winning) {
     if (winning) { if (RA.fid < 0) RA.fid = 0; } else { RA.fidT -= dt; if (RA.fidT <= 0 && RA.fid < 0) RA.fid = 0; }
@@ -3750,7 +3785,7 @@ function pushRabbit() {
   /* ---- 转弯侧倾 / 被抬走时左右晃 ---- */
   let dy = r.yaw - RA.lastYaw; dy -= Math.round(dy / TAU) * TAU; RA.lastYaw = r.yaw;
   RA.yawV += (dy / Math.max(dt, 1e-3) - RA.yawV) * Math.min(1, dt * 8);
-  let rollT=clamp(RA.yawV*.045,-.32,.32)*mv+shuffle*.21;
+  let rollT=clamp(RA.yawV*.035,-.24,.24)*mv+shuffle*.12;
   if(spinning) rollT=r.spinDir*(.14*Math.sin(r.twirl*1.35)+.13*crouch);
   if(lifted) rollT=Math.sin(liftT*5)*.28;
   RA.roll += (rollT - RA.roll) * Math.min(1, dt * 10);
@@ -3780,24 +3815,28 @@ function pushRabbit() {
   }
   if (SK.dash > 0) bodyPhi += 0.5;
   sqy-=r.spring;sqx+=r.spring*.54;hopY+=Math.max(0,-r.spring)*17;
-  const sway=spinning?0:shuffle*3.3;
+  sqy+=(.77-sqy)*tuck;sqx+=(1.03-sqx)*tuck;hopY+=(4-hopY)*tuck;
+  const sway=spinning?0:shuffle*2.2*(1-tuck);
   const bump=r.bumpPose*r.spring, facingWall=r.bumpX*Math.sin(r.yaw)+r.bumpY*Math.cos(r.yaw);
   const along=facingWall*facingWall, baseWidth=sqx*(1+.06*joyP);
   const formScale=1.23*r.size;
-  setW(_RW0,r.x+jx+sway*Math.cos(r.yaw),_rz+hopY,-r.y+sway*Math.sin(r.yaw),Math.PI-r.yaw+RA.spin,bodyPhi,14*r.size,(baseWidth-bump*(1-along))*formScale,(sqy*breathe+bump*.66)*formScale,(baseWidth-bump*along)*formScale);
-  if (Math.abs(RA.roll) > 1e-3) mmul(_RW, _RW0, xf(_XT, 20, 0, 0, 0, RA.roll, 0, 0, 0)); else _RW.set(_RW0);
+  const pivot=(14+29*tuck)*r.size, pitch=bodyPhi*(1-tuck)+somersault;
+  setW(_RW0,r.x+jx+sway*Math.cos(r.yaw),_rz+hopY,-r.y+sway*Math.sin(r.yaw),Math.PI-r.yaw+RA.spin,pitch,pivot,(baseWidth-bump*(1-along))*formScale,(sqy*breathe+bump*.66)*formScale,(baseWidth-bump*along)*formScale);
+  const lean=RA.roll*(1-tuck);
+  if (Math.abs(lean) > 1e-3) mmul(_RW, _RW0, xf(_XT, 20, 0, 0, 0, lean, 0, 0, 0)); else _RW.set(_RW0);
   /* 头：绕脖子转动（看人 / 落地点头 / 歪头 / 发抖） */
-  const nod = cr * hopOn * 0.22 - (inAir ? (tAir - 0.5) * 0.3 * hopOn : 0);
+  const nod = cr * hopOn * 0.09 - (inAir ? (tAir - 0.5) * 0.15 * hopOn : 0);
   let headPit=RA.lookX-.10+nod-bodyPhi*.5,headRoll=Math.sin(gtime*.7)*.05*(1-mv)-shuffle*.15,headYaw=RA.lookY+shuffle*.15;
   if(spinning){headRoll-=r.spinDir*.18;headYaw+=r.spinDir*.26*Math.sin(r.twirl);}
   if (mood === 'wail') { headPit -= 0.25; headRoll = Math.sin(liftT * 9) * 0.12; }
   else if (mood === 'panic') headRoll = Math.sin(gtime * 38) * 0.08; else if (mood === 'worry') headPit += 0.06;
   else if (mood === 'grin') headPit -= .045;
-  if(moment.strength>0 && state==='play' && !spinning && r.laser<=0){
+  if(moment.strength>0 && state==='play' && !spinning && !rolling && r.laser<=0){
     const cameraSide=Math.atan2(EYE[0]-r.x,EYE[2]+r.y)-(Math.PI-r.yaw+RA.spin);
     const glance=Math.atan2(Math.sin(cameraSide),Math.cos(cameraSide));
     headYaw+=(clamp(glance,-1.08,1.08)-headYaw)*moment.strength*.88;
   }
+  headPit+=(.30-headPit)*tuck;headRoll*=1-tuck;headYaw*=1-tuck;
   const neck=HERO_MESH.neck;
   const headPose=xf(_XT2,neck[1],neck[2],headPit,headYaw,headRoll,0,0,0);
   heroJoints.set(headPose,16);
@@ -3816,8 +3855,6 @@ function pushRabbit() {
 
   for(const ear of ears) anchorEar(ear);
   const kick=inAir?1-sstep(.45,1,tAir):0;
-  const shoveAge=SHOVE_CD-r.shoveCD;
-  const thrust=r.shoveCD>0?sstep(0,.055,shoveAge)*(1-sstep(.08,.25,shoveAge)):0;
   for(const limb of heroLimbs){
     const side=limb.side, stepSide=side*lead;
     const swing=side*Math.sin(r.gait*Math.PI+.30)*stride;
@@ -3829,8 +3866,8 @@ function pushRabbit() {
       }else if(spinning){
         const leading=side===r.spinDir;
         x=side*(leading?29.5:25.7);y=leading?35.4:30.2;z=leading?12.6:9.8;pitch=-.46;
-      }else if(thrust>0 || SK.dash>0){
-        const reach=Math.max(thrust,SK.dash>0?.65:0);
+      }else if(SK.dash>0){
+        const reach=.65;
         x=side*(20.9-3.6*reach);y+=9.0*reach;z+=13.5*reach;pitch=-.75*reach;
       }else if(mood==='wail'){
         x=side*25+Math.sin(liftT*13+side)*2.5;y=38+Math.sin(liftT*9+side)*5;z=10;pitch=-.68;
@@ -3840,12 +3877,13 @@ function pushRabbit() {
         const hello=sstep(.24,.92,Math.sin(gtime*2.1));
         x=20.9+3.9*hello;y=21.8+18.5*hello;z=8.8+6.0*hello;pitch=-1.18*hello;
       }
+      x+=(side*17-x)*tuck;y+=(31-y)*tuck;z+=(18-z)*tuck;pitch+=(-.86-pitch)*tuck;
       poseHeroLimb(limb,x,y,z,pitch);
     }else{
       const arch=stepSide>0?h:Math.sin(Math.PI*sstep(.32,.91,u));
-      let x=side*(11.2+1.4*stride),y=5.45+arch*(6.4+stepSide*2.4)*stride;
-      let z=4.4+((stepSide*12.0)*arch-7.0*kick+4.5*landing)*stride;
-      let pitch=(.46*kick-.36*landing)*stride;
+      let x=side*(11.2+stride),y=5.45+arch*(4.8+stepSide*1.7)*stride;
+      let z=4.4+((stepSide*13.0)*arch-7.0*kick+4.5*landing)*stride;
+      let pitch=(.34*kick-.25*landing)*stride;
       if(SK.h>0){
         x=side*(11.2+2.1*lift);y=7.9+6.4*lift;z=8.1+side*4.5*lift;pitch=-.54*lift;
       }else if(spinning){
@@ -3854,6 +3892,7 @@ function pushRabbit() {
       }else if(lifted){
         y=8.4+Math.sin(liftT*11+side)*3.6;z=4.4+Math.cos(liftT*11+side)*4.7;pitch=.32;
       }
+      x+=(side*10-x)*tuck;y+=(19-y)*tuck;z+=(13-z)*tuck;pitch+=(-.54-pitch)*tuck;
       poseHeroLimb(limb,x,y,z,pitch);
     }
   }
@@ -3903,6 +3942,14 @@ function buildEar(e, i) {
   const low=hangsLow(currentCoat.ears,e.side),tall=standsTall(currentCoat.ears,e.side);
   for(let q=0;q<n;q++){
     const p=e.pts[q];cx[q+1]=p.x;cy[q+1]=p.h;cz[q+1]=-p.y;
+    if(RA.tuck>0 && q>0){
+      const t=q/(n-1), root=e.pts[0];
+      const x=e.side*17*Math.sin(2.4*t), y=10*Math.sin(Math.PI*t)-46*t*t, z=-37*Math.sin(2.6*t)-9*t;
+      const tx=root.x+_RH[0]*x+_RH[4]*y+_RH[8]*z;
+      const th=root.h+_RH[1]*x+_RH[5]*y+_RH[9]*z;
+      const tz=-root.y+_RH[2]*x+_RH[6]*y+_RH[10]*z;
+      cx[q+1]+=(tx-p.x)*RA.tuck;cy[q+1]+=(Math.max(6,th)-p.h)*RA.tuck;cz[q+1]+=(tz+p.y)*RA.tuck;
+    }
   }
   for (const c of _ec) { c[0] = 2 * c[1] - c[2]; c[n + 1] = 2 * c[n] - c[n - 1]; }
   let r = 0;
@@ -3991,6 +4038,7 @@ function drawEarsGL(shadow) {
 /* ---------- 白色半透明拍击拖影（极坐标插值成平滑弧形） ---------- */
 const _sv = new Float32Array(40 * 2 * 7), SUBS = 4;
 function drawSwooshGL() {
+  if(ROLL.t>0)return;
   const cx=rabbit.x,cy=rabbit.y;
   for (const e of ears) {
     const hs = e.hist, n = hs.length; if (n < 2) continue;
@@ -4178,6 +4226,24 @@ function starPath(x,y,r){
   for(let i=0;i<starOutline.length;i++)ctx.lineTo(x+starOutline[i][0]*r,y+starOutline[i][1]*r);
   ctx.closePath();
 }
+const hitArcSprite=(()=>{
+  const sprite=document.createElement('canvas');sprite.width=96;sprite.height=48;
+  const pen=sprite.getContext('2d');
+  const glow=pen.createLinearGradient(4,36,89,12);
+  glow.addColorStop(0,'#ffd08400');glow.addColorStop(.38,'#ffdf9d');
+  glow.addColorStop(.74,'#fff8dd');glow.addColorStop(1,'#ffffff');
+  pen.fillStyle=glow;
+  pen.beginPath();pen.moveTo(4,34);
+  pen.bezierCurveTo(34,39,57,7,93,8);
+  pen.bezierCurveTo(62,14,47,50,4,34);
+  pen.fill();
+  pen.globalAlpha=.67;
+  pen.beginPath();pen.moveTo(26,37);
+  pen.bezierCurveTo(42,40,54,27,70,23);
+  pen.bezierCurveTo(56,33,50,47,26,37);
+  pen.fill();
+  return sprite;
+})();
 function drawDanger() {
   if(state!=='play' || grabN<=mobMax()*.5) return;
   const g0 = P(rabbit.x, rabbit.y, 1), f = Math.min(1, grabN / mobMax()), rx = 56 * g0.s, ry = rx * 0.8;
@@ -4210,6 +4276,13 @@ function drawParts() {
     } else if (q.type === 'ring') {
       ctx.globalAlpha = (1 - f) * 0.9; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1, 4 * (1 - f));
       const rr = q.size * a.s * (.3 + f * 1.5); ctx.beginPath(); ctx.ellipse(a.x, a.y, rr, rr * .8, 0, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
+    } else if(q.type==='hitArc'){
+      const ahead=P(q.x+q.vx*.26,q.y+q.vy*.26,q.z);
+      const length=q.size*a.s*(1.35+.9*f);
+      ctx.save();ctx.translate(a.x,a.y);ctx.rotate(Math.atan2(ahead.y-a.y,ahead.x-a.x));
+      ctx.globalAlpha=1-f*f;
+      ctx.drawImage(hitArcSprite,-length*.5,-length*.25,length,length*.5);
+      ctx.restore();
     } else if (q.type === 'star') {
       ctx.globalAlpha = 1 - f * f; ctx.fillStyle = q.col; ctx.strokeStyle = OUTC; ctx.lineWidth = 1.2; ctx.lineJoin = 'round';
       const radius=Math.max(2.5,q.size*a.s*.9)*(1-f*.4);
@@ -4252,19 +4325,6 @@ function paintLabel(text,color,x,y,size){
   const sprite=labelSprite(text,color), scale=size/LABEL_SIZE;
   const width=sprite.width*scale,height=sprite.height*scale;
   ctx.drawImage(sprite,x-width*.5,y-height*.5,width,height);
-}
-function drawDizzy() {                                   // 躺平的人头顶转小星星
-  for (const p of people) {
-    const crowded=crowdedBattle();
-    if(p.st!==2 || p.lieT>(crowded?.9:3.2))continue;
-    const fade = p.lieT < 2.6 ? 1 : (3.2 - p.lieT) / 0.6;
-    for (let i = 0; i < (crowded?1:3); i++) {
-      const an = gtime * 5 + i * TAU / 3, q = P(p.x + Math.cos(an) * 9, p.y + Math.sin(an) * 9, 14 + 4 * Math.sin(an));
-      if(q.x < -6 || q.x>w+6 || q.y < -6 || q.y>h+6)continue;
-      ctx.globalAlpha = fade; ctx.fillStyle = '#ffe44d'; ctx.strokeStyle = OUTC; ctx.lineWidth = 1; starPath(q.x, q.y, 4.5); ctx.fill(); ctx.stroke();
-    }
-  }
-  ctx.globalAlpha = 1;
 }
 function drawGoldSparkle() {                              // 金色路人身边闪光
   for (const p of people) {
@@ -4339,17 +4399,17 @@ function draw() {
   const clue=state==='play'?nearEncounterCue():null;
   const stillOverlay=!clue && !RUN.boss && SK.h<=0 && TM!==1 && TM!==3 && !parts.length &&
     FEV.t<=0 && SK.shield<=0 && grabN<=mobMax()*.5 &&
-    !people.some(p=>(p.st===2 && p.lieT<=3.2) || (p.type===3 && (p.st===0 || p.st===3)));
+    !people.some(p=>p.type===3 && (p.st===0 || p.st===3));
   if(stillOverlay && overlayStatic)return;
   overlayStatic=stillOverlay;
   ctx.clearRect(0, 0, w, h);
-  drawDanger(); drawDizzy(); drawGoldSparkle(); drawShield(); drawFever(); drawJumpMotion(); drawParts();
+  drawDanger(); drawGoldSparkle(); drawShield(); drawFever(); drawJumpMotion(); drawParts();
   drawWeather(); drawVignette();
   drawEncounterLabels(clue);
 }
 /* ========== UI：战斗 HUD / 流程 / 结算 ========== */
 let scoreDirty = false, paused = false, cardOpen = false;
-const scoreEl = $('score'), subEl = $('sub'), mobEl = $('mob'), toastEl = $('toast'), spinBtn = $('spinBtn'), spBtn = $('spBtn'), bossEl = $('boss'), shoveBtn=$('shoveBtn');
+const scoreEl = $('score'), subEl = $('sub'), mobEl = $('mob'), toastEl = $('toast'), spinBtn = $('spinBtn'), spBtn = $('spBtn'), bossEl = $('boss'), rollBtn=$('rollBtn');
 const healthEl=$('rabbitHealth'), healthFill=healthEl.querySelector('i'), healthValue=healthEl.querySelector('strong'), powerStatus=$('powerStatus');
 let lastHealth=-1,lastPower='';
 const fmtT = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -4462,7 +4522,7 @@ function updateHud() {
     }
   }
   actionReadout(spinBtn,'旋风',rabbit.spinCD,rabbit.spin>0?'转圈中':'');
-  actionReadout(shoveBtn,'推撞',rabbit.shoveCD);
+  actionReadout(rollBtn,'滚动',ROLL.cd,ROLL.t>0?'滚动中':'');
   const sp=spOf(SK.id);
   if(spBtn.dataset.id!==sp.id) spBtn.dataset.id=sp.id;
   actionReadout(spBtn,sp.name,SK.cd,sp.id==='shield' && SK.shield>0?'护盾中':'');
@@ -4474,12 +4534,12 @@ function resetGame() {
   damagedLots.clear();lotMeshes.clear();
   resetEncounters();resetPowerUps();RUN.netSnare=0;
   people = []; parts = []; pickups = []; bombs = [];
-  impactCooldown=impactFlashCooldown=0;
+  impactFlashCooldown=0;
   noticeUntil=0;noticePriority=0;
   toastEl.classList.remove('show');$('wave').classList.remove('show');
   score = 0; gtime = 0; ptime = 0; combo = 0; comboT = 0; maxCombo = 0; grabN = 0; shake = 0; hitstop = 0; spawnT = 0; liftT = 0;
   Object.assign(rabbit,{x:0,y:0,vx:0,vy:0,z:0,spin:0,spinCD:0,earUp:1,hurt:0,sq:0,face:0,joy:0,
-    spring:0,springV:0,bumpPose:0,bumpX:0,bumpY:0,bumpAtX:0,bumpAtY:0,wallHeld:false,twirl:0,recoil:0,glint:0,gait:0,spinSpan:0,spinDir:1,lastSpinDir:-1,turnDir:1,turnMemory:0,turnArc:0,inputYaw:null,hp:RABBIT_HP,hitGuard:0,size:1,rage:0,laser:0,shoveCD:0});
+    spring:0,springV:0,bumpPose:0,bumpX:0,bumpY:0,bumpAtX:0,bumpAtY:0,wallHeld:false,twirl:0,recoil:0,glint:0,gait:0,spinSpan:0,spinDir:1,lastSpinDir:-1,turnDir:1,turnMemory:0,turnArc:0,inputYaw:null,hp:RABBIT_HP,hitGuard:0,size:1,rage:0,laser:0});
   for(const [i,joint] of earJoints.entries()) Object.assign(joint,{x:i?-16:16,y:-3,h:86});
   SK.dash=0;SK.q=0;SK.shield=0;SK.h=0;SK.landing=0;
   camX=0;camY=0;trail=[];rabbit.yaw=state==='menu' && menuMode==='still'?Math.PI-wardYaw:Math.PI;resetEars();
@@ -4556,8 +4616,8 @@ spinBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropaga
 spBtn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); audio(); useSpecial(); });
 spinBtn.addEventListener('click',e=>{if(e.detail===0){audio();trySpin();}});
 spBtn.addEventListener('click',e=>{if(e.detail===0){audio();useSpecial();}});
-shoveBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();audio();useShove();});
-shoveBtn.addEventListener('click',e=>{if(e.detail===0){audio();useShove();}});
+rollBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();audio();useRoll();});
+rollBtn.addEventListener('click',e=>{if(e.detail===0){audio();useRoll();}});
 
 /* ---------- 结算 ---------- */
 function rankOf(n) { return n < 15 ? '路人甲都比你强' : n < 35 ? '耳朵学徒' : n < 60 ? '兔耳大侠' : n < 100 ? '拍人狂魔' : '耳光之神'; }

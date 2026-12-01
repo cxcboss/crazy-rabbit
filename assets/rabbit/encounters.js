@@ -43,6 +43,7 @@ function resetEncounters(){
 }
 function highlightMoment(kind){
   if(state!=='play' || reducedMotion.matches || moment.cooldown>0 || grabN>=mobMax()*.72)return false;
+  if(kind==='chain' && crowdedBattle())return false;
   if(kind==='rescue' && moment.rescueSeen)return false;
   if(kind==='rescue')moment.rescueSeen=true;
   Object.assign(moment,{rescueX:0,rescueY:0,age:0,cooldown:24,kind,azimuth:chooseMomentAngle()});
@@ -81,7 +82,7 @@ function setRage(){
 function tickRabbitVitals(dt){
   rabbit.hitGuard=Math.max(0,rabbit.hitGuard-dt);
   rabbit.rage=Math.max(0,rabbit.rage-dt);
-  rabbit.shoveCD=Math.max(0,rabbit.shoveCD-dt);
+  ROLL.cd=Math.max(0,ROLL.cd-dt);
   rabbit.size+=((rabbit.rage>0?1.56:1)-rabbit.size)*(1-Math.exp(-dt*9));
   if(Math.abs(rabbit.size-1)<.001 && rabbit.rage<=0)rabbit.size=1;
 }
@@ -274,6 +275,7 @@ function segmentContact(ax,ay,bx,by,x,y,radius){
   return ahead+half>=0 && ahead-half<=1 ? Math.max(0,ahead-half) : Infinity;
 }
 function earTouches(x,y,radius,height){
+  if(ROLL.t>0)return false;
   for(const ear of ears)for(let i=3;i<EN;i++){
     const q=ear.pts[i];
     if(q.sp>=150 && q.h<=height && segmentContact(q.px,q.py,q.x,q.y,x,y,radius)<Infinity)return true;
@@ -356,7 +358,7 @@ function shotCollision(shot,x,y,endX,endY,wall){
       return 'done';
     }
   }else{
-    const defense=(rabbit.spin>0 || SK.shield>0)?(rabbit.spin>0?85:52)*rabbit.size:0;
+    const defense=(rabbit.spin>0?85:SK.shield>0?52:ROLL.t>0 && !ROLL.blocked?39:0)*rabbit.size;
     const distance=defense|| (foam?24:34)*rabbit.size;
     const t=segmentContact(x,y,endX,endY,rabbit.x,rabbit.y,distance);
     if(t<first && (defense || SK.dash>0 || vulnerable())){

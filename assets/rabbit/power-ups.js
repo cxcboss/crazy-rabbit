@@ -1,6 +1,8 @@
 'use strict';
 
-const LASER_DURATION=6, LASER_RANGE=226, JUMP_DURATION=1.05, JUMP_WINDUP=.105, JUMP_HEIGHT=155, SHOVE_CD=1.45;
+const LASER_DURATION=6, LASER_RANGE=226, JUMP_DURATION=1.05, JUMP_WINDUP=.105, JUMP_HEIGHT=155;
+const ROLL_DURATION=.70, ROLL_CD=1.45;
+const ROLL={t:0,cd:0,dx:0,dy:1,blocked:false,hits:new Set()};
 const vehicles=[];
 let nextVehicleAt=32, nextVehicleKind='patrol';
 const beam={on:false,ax:0,ay:0,bx:0,by:0,ux:0,uy:1,age:0,blocked:false,spark:0};
@@ -8,6 +10,7 @@ const beamOrigin={x:0,y:0},beamTarget={x:0,y:0};
 
 function resetPowerUps(){
   vehicles.length=0;nextVehicleAt=32;nextVehicleKind='patrol';
+  ROLL.t=ROLL.cd=0;ROLL.blocked=false;ROLL.hits.clear();
   beam.on=false;beam.age=0;beam.spark=0;
   resetEyeTrail();
 }
@@ -64,39 +67,58 @@ function updateEyeLaser(dt,realDt=dt){
   if(!rabbit.laser)beam.on=false;
 }
 
-function useShove(){
-  if(state!=='play' || paused || cardOpen || rabbit.shoveCD>0 || RUN.done)return;
-  rabbit.shoveCD=SHOVE_CD;
+function useRoll(){
+  if(state!=='play' || paused || cardOpen || RUN.done || ROLL.cd>0 || SK.dash>0 || SK.q>0)return;
   const [ix,iy]=inputVec(), length=Math.hypot(ix,iy);
-  const ux=length>.18?ix/length:Math.sin(rabbit.yaw), uy=length>.18?-iy/length:Math.cos(rabbit.yaw);
-  const reach=112*rabbit.size;
-  const inFront=target=>{
-    const dx=target.x-rabbit.x,dy=target.y-rabbit.y,d2=dx*dx+dy*dy;
-    return d2<reach*reach && (d2<19*19 || (dx*ux+dy*uy)>Math.sqrt(d2)*.48) && !Street.firstWall(rabbit,target,0);
+  ROLL.dx=length>.18?ix/length:Math.sin(rabbit.yaw);
+  ROLL.dy=length>.18?-iy/length:Math.cos(rabbit.yaw);
+  ROLL.t=ROLL_DURATION;ROLL.cd=ROLL_CD;ROLL.blocked=false;ROLL.hits.clear();
+  const speed=Math.max(0,rabbit.vx*ROLL.dx+rabbit.vy*ROLL.dy);
+  rabbit.vx=ROLL.dx*speed;rabbit.vy=ROLL.dy*speed;
+  rabbit.yaw=Math.atan2(ROLL.dx,ROLL.dy);rabbit.spin=0;rabbit.twirl=0;
+  for(const ear of ears)ear.hist.length=0;
+  rollDust(2);
+  sfx.roll();
+}
+
+function rollDust(count){
+  const {dx,dy}=ROLL;
+  for(let i=0,n=accentCount(count);i<n;i++){
+    const side=rnd(-13,13), drift=rnd(10,36);
+    addPart('dust',rabbit.x-dx*26-dy*side,rabbit.y-dy*26+dx*side,3,
+      -dx*drift,-dy*drift,rnd(8,20),rnd(.22,.32),'#e9e2cf',rnd(3,7));
+  }
+}
+
+function rollHits(fromX,fromY){
+  const {dx,dy,hits}=ROLL, toX=rabbit.x, toY=rabbit.y;
+  const contact={x:0,y:0};
+  let struck=false;
+  // Sweep the travelled path so a low frame rate cannot skip a target.
+  const touches=(target,radius)=>{
+    if(hits.has(target))return false;
+    const t=segmentContact(fromX,fromY,toX,toY,target.x,target.y,radius);
+    if(t===Infinity)return false;
+    contact.x=fromX+(toX-fromX)*t;contact.y=fromY+(toY-fromY)*t;
+    if(Street.firstWall(contact,target,0))return false;
+    hits.add(target);
+    return true;
   };
   for(const p of people){
-    if((p.st!==0 && p.st!==3) || !inFront(p))continue;
-    const wall=Street.move(p,ux*54,uy*54,13*p.sc);
-    if((wall.nx||wall.ny) && p.hitCD<=0)knockOut(p,ux,uy,480,false,true);
-    else{
-      p.st=0;p.attack=null;p.pathT=0;p.tangled=Math.max(p.tangled||0,.42);p.flash=.14;
-    }
+    if((p.st!==0 && p.st!==3) || p.hitCD>0 || !touches(p,39*rabbit.size+10*p.sc))continue;
+    knockOut(p,dx,dy,690,false,true);
+    struck=true;
   }
-  facadeRay(rabbit.x,rabbit.y,ux,uy,reach,25);
-  for(const ball of marbles.values())if(inFront(ball))pushMarble(ball,ux,uy,425);
-  let rescue=null, rescueDistance=(CAGE_REACH+(rabbit.size-1)*25)**2;
-  for(const cage of cages.values()){
-    if(!cage.hp)continue;
-    const distance=(cage.x-rabbit.x)**2+(cage.y-rabbit.y)**2;
-    if(distance<=rescueDistance && !Street.firstWall(rabbit,cage,0)){rescue=cage;rescueDistance=distance;}
+  for(const ball of marbles.values())if(touches(ball,39*rabbit.size+13))pushMarble(ball,dx,dy,425);
+  for(const p of streetProps.values()){
+    if(!p.flight && p.cd<=0 && touches(p,39*rabbit.size+Math.min(p.rx,p.ry)))damageStreetProp(p,dx,dy,700);
   }
-  if(rescue)hitCage(rescue);
-  for(const prop of streetProps.values())if(!prop.flight && prop.cd<=0 && inFront(prop))damageStreetProp(prop,ux,uy,615);
-  for(const v of vehicles)if(v.st===0 && v.cd<=0 && inFront(v))hitVehicle(v,ux,uy,1);
-  for(const shot of shots)if(!shot.friendly && inFront(shot))reflectStreetShot(shot);
-  rabbit.recoil=Math.max(rabbit.recoil,.42);
-  addPart('ring',rabbit.x+ux*23,rabbit.y+uy*23,5,0,0,0,.27,'#b7eadf',38);
-  sfx.shove();
+  for(const v of vehicles){
+    if(v.st!==0 || v.cd>0 || !touches(v,39*rabbit.size+v.width))continue;
+    hitVehicle(v,dx,dy);
+    struck=true;
+  }
+  return struck;
 }
 
 function spawnStreetVehicle(kind){
