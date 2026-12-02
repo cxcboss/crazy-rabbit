@@ -232,6 +232,14 @@ button:focus-visible, #hud #pauseBtn:focus-visible {
 #brief .st, #brief .meta, #help li { color: var(--muted); }
 #brief .st.on { color: var(--ivory); }
 #brief .tip { color: var(--amber); }
+.campaignStory { margin: 9px 2px; color: var(--ivory); font: 600 13px/1.6 system-ui,sans-serif; text-align: left; }
+#brief .meta { flex-wrap: wrap; line-height: 1.3; }
+@media (max-height: 650px) {
+  #brief .card { width: min(100%, 340px); padding: 12px; }
+  #brief h3 { margin-bottom: 6px; font-size: 21px; }
+  #brief .campaignStory { margin: 6px 2px; line-height: 1.45; }
+  #brief .st { margin-block: 4px; }
+}
 #help ul { display: grid; gap: 4px; margin-bottom: 12px; }
 .homeMap {
   width: 100%;
@@ -250,6 +258,8 @@ button:focus-visible, #hud #pauseBtn:focus-visible {
 [data-m="1"] { --map-art: url("district-1.webp"); }
 [data-m="2"] { --map-art: url("district-2.webp"); }
 [data-m="3"] { --map-art: url("district-3.webp"); }
+[data-m="4"] { --map-art: url("district-4.webp"); }
+#mapInfo[data-m="4"] { border-left-color: #c6966b; background-position: center, center 53%; }
 .mapMarker {
   display: block;
   width: 51px;
@@ -285,7 +295,7 @@ button:focus-visible, #hud #pauseBtn:focus-visible {
   text-shadow: 0 1px 2px #06151c;
 }
 #mapInfo b { color: var(--ivory); font-size: 17px; }
-#path { margin-bottom: var(--safe-bottom); }
+#path { margin-bottom: var(--safe-bottom); min-height: 0; overscroll-behavior: contain; }
 #path polyline { stroke: #f2c280; stroke-opacity: .7; }
 .node { background: #edb367; border: 3px solid var(--night); box-shadow: inset 0 0 0 3px #fadc9e9e, 0 5px #7c4f37, 0 8px var(--night); }
 .node.cur { background: #ffca77; outline: 2px solid #ffdb9275; outline-offset: 4px; }

@@ -32,9 +32,12 @@ function updateEyeLaser(dt,realDt=dt){
   const reach=24*rabbit.size+(LASER_RANGE-24*rabbit.size)*sstep(0,.15,beam.age);
   const endX=rabbit.x+ux*reach,endY=rabbit.y+uy*reach;
   beamOrigin.x=fromX;beamOrigin.y=fromY;beamTarget.x=endX;beamTarget.y=endY;
-  const fraction=Street.clipEar(beamOrigin,beamTarget,2);
+  const fraction=Street.clipEar(beamOrigin,beamTarget,2,rabbit.terraceLot);
   beam.ax=fromX;beam.ay=fromY;beam.ux=ux;beam.uy=uy;beam.blocked=fraction<.999;
   beam.bx=fromX+(endX-fromX)*fraction;beam.by=fromY+(endY-fromY)*fraction;
+  rabbit.laser=Math.max(0,rabbit.laser-realDt);
+  if(!rabbit.laser)beam.on=false;
+  if(!reachesStreet())return;
   const {ax,ay,bx,by}=beam;
   for(const p of people){
     if((p.st!==0 && p.st!==3) || p.hitCD>0 || (p.laserAt??-1)>gtime ||
@@ -63,8 +66,6 @@ function updateEyeLaser(dt,realDt=dt){
     facadeRay(fromX,fromY,ux,uy,reach,40+SK.h);
     addPart('star',bx,by,38+SK.h,0,0,34,.18,'#ffe3ad',4.6);
   }
-  rabbit.laser=Math.max(0,rabbit.laser-realDt);
-  if(!rabbit.laser)beam.on=false;
 }
 
 function useRoll(){
@@ -85,7 +86,7 @@ function rollDust(count){
   const {dx,dy}=ROLL;
   for(let i=0,n=accentCount(count);i<n;i++){
     const side=rnd(-13,13), drift=rnd(10,36);
-    addPart('dust',rabbit.x-dx*26-dy*side,rabbit.y-dy*26+dx*side,3,
+    addPart('dust',rabbit.x-dx*26-dy*side,rabbit.y-dy*26+dx*side,rabbit.elevation+3,
       -dx*drift,-dy*drift,rnd(8,20),rnd(.22,.32),'#e9e2cf',rnd(3,7));
   }
 }

@@ -74,7 +74,7 @@ test('the rebuilt rabbit renders its wardrobe, poses and pupil anchors', { timeo
         startEndless(map); paused = cardOpen = false;
         for (const size of [1, 1.56]) {
           rabbit.size = size;
-          const wall = Street.buildings(0).find(lot => lot.side < 0 && lot.slot === 0);
+          const wall = Street.buildings(0).find(lot => lot.side < 0 && lot.slot < 2 && !lot.terrace);
           rabbit.x = wall.x1 + BODY_CLEARANCE + (size - 1) * 24;
           rabbit.y = (wall.y0 + wall.y1) / 2;
           rabbit.yaw = -Math.PI / 2; rabbit.spin = .83; rabbit.spinSpan = 1.1;

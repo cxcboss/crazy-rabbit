@@ -31,7 +31,7 @@ function prepareEyeRays(){
     const ex=beam.bx+side*beam.uy*sweepWidth,ez=-(beam.by-side*beam.ux*sweepWidth);
     const ey=Math.min(sy,Math.max(12,sy-Math.hypot(ex-sx,ez-sz)*.21));
     laserClipStart.x=sx;laserClipStart.y=-sz;laserClipEnd.x=ex;laserClipEnd.y=-ez;
-    const fraction=Street.clipEar(laserClipStart,laserClipEnd,1);
+    const fraction=Street.clipEar(laserClipStart,laserClipEnd,1,rabbit.terraceLot);
     art.rays[offset]=sx;art.rays[offset+1]=sy;art.rays[offset+2]=sz;
     art.rays[offset+3]=sx+(ex-sx)*fraction;
     art.rays[offset+4]=sy+(ey-sy)*fraction;

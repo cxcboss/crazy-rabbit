@@ -132,9 +132,12 @@ function syncRoadsideObjects(row){
     if(TM===1 && roll<.82)kind=roll<.4?'lamp':roll<.68?'signpost':'bollard';
     if(TM===2 && roll<.82)kind=roll>=.36 && roll<.70?'mat':'board';
     if(TM===3 && roll<.8)kind=roll>=.42 && roll<.66?'snowman':'lamp';
+    if(TM===4 && roll<.60)kind=roll<.32?'bollard':'lamp';
     if(!kind)continue;
     const road=Street.road(y),def=roadsideTypes[kind];
     const x=roll>.55?side*(Street.edge-28):road.center+side*(road.half+6);
+    const lot=Street.terraceNear(x,y,66);
+    if(lot && Math.abs(x-lot.terrace.entrance)<42 && y>lot.y0-65 && y<lot.terrace.laneEnd)continue;
     const site=Street.free(x,y,Math.max(def.width,def.depth)+1);
     streetProps.set(key,{key,row:Math.floor(y/Street.period),kind,def,...site,roadside:true,
       rx:def.width,ry:def.depth,hp:propDamage.get(key)??def.hits,angle:side>0?Math.PI:0,
@@ -169,13 +172,15 @@ function syncEncounters(row){
     for(let slot=0;slot<2;slot++){
       const key='cage/'+r+'/'+slot;
       if(cages.has(key))continue;
-      const style=CAGE_STYLES[((r*2+slot+TM*2)%4+4)%4];
-      const y=r*Street.period+(slot?384:r===0?172:123);
+      const layout=Street.variant;
+      const style=CAGE_STYLES[((r*2+slot+TM*2+layout)%4+4)%4];
+      const shift=layout?(hashN(layout*7+r,slot+2)*2-1)*39:0;
+      const y=r*Street.period+(slot?384:r===0?172:123)+shift;
       const lane=Street.road(y), side=slot?1:-1;
       const site=encounterSite(key,lane.center+side*(lane.half-78),y,style.halfWidth+9,true);
-      const variety=((r*2+slot+TM*3)%KIT_COATS.length+KIT_COATS.length)%KIT_COATS.length;
+      const variety=((r*2+slot+TM*3+layout)%KIT_COATS.length+KIT_COATS.length)%KIT_COATS.length;
       const hp=cageHistory.get(key)??1;
-      const count=(r===0 && slot===0)?3:1+Math.floor(hashN(r+14,slot+TM*5+8)*3);
+      const count=(r===0 && slot===0)?3:1+Math.floor(hashN(r+14+layout,slot+TM*5+8)*3);
       const occupants=Array.from({length:count},(_,i)=>({
         variety:(variety+i*3)%KIT_COATS.length,
         offset:(i-(count-1)/2)*(count===3?24:28),
@@ -219,9 +224,10 @@ function localRangedType(near,type){
 function unlockCage(cage){
   cage.hp=0;
   cageHistory.set(cage.key,0);
+  recordCageRescue(cage.occupants.length);
   cage.swing=0;
   cage.mark=.29;
-  stars(cage.x,cage.y,30,7);
+  addPart('ring',cage.x,cage.y,6,0,0,0,.34,'#b1e8c9',45);
   dust(cage.x,cage.y,5,3);
   sfx.rescue();
   const direction=-cage.side;
@@ -357,7 +363,7 @@ function shotCollision(shot,x,y,endX,endY,wall){
       if(!foam && durable && enemy.st===0){enemy.tangled=2;enemy.attack=null;enemy.skillT=Math.max(enemy.skillT,2);}
       return 'done';
     }
-  }else{
+  }else if(reachesStreet()){
     const defense=(rabbit.spin>0?85:SK.shield>0?52:ROLL.t>0 && !ROLL.blocked?39:0)*rabbit.size;
     const distance=defense|| (foam?24:34)*rabbit.size;
     const t=segmentContact(x,y,endX,endY,rabbit.x,rabbit.y,distance);
@@ -399,7 +405,7 @@ function tickMarbles(dt){
   for(const ball of marbles.values()){
     const dx=ball.x-rabbit.x,dy=ball.y-rabbit.y,d=Math.hypot(dx,dy), contact=34*rabbit.size;
     const velocity=Math.hypot(ball.vx,ball.vy);
-    if(d<contact && d>.1 && velocity<155 && !Street.firstWall(rabbit,ball,0)){
+    if(reachesStreet() && d<contact && d>.1 && velocity<155 && !Street.firstWall(rabbit,ball,0)){
       const drive=(rabbit.vx*dx+rabbit.vy*dy)/d;
       if(drive>24)pushMarble(ball,dx/d,dy/d,Math.max(180,drive*1.9));
     }

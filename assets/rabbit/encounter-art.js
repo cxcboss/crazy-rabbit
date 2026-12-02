@@ -99,6 +99,12 @@ function drawCage(cage){
   if(hp){
     sceneryBox(door,base*.78,20,3,7,8,4,dark);
     sceneryBall(door,base*.78,21,5,2.7,3,1.5,light,.45);
+    // A paper transfer tag stays on the closed gate, below the rabbits' faces.
+    const tagX=-base*.56;
+    sceneryBox(door,tagX,13,3.2,18,11,1.6,light);
+    sceneryBox(door,tagX-5,13,4.3,4,8,.8,rgb('#ab594c'));
+    sceneryBox(door,tagX+2,15,4.3,6,1,.8,dark);
+    sceneryBox(door,tagX+1,12,4.3,4,1,.8,dark);
     for(const [i,kit] of cage.occupants.entries()){
       const phase=gtime*3.4+i*2.4;
       pushKit(cage.x+kit.offset,cage.y+kit.depth,10+Math.max(0,Math.sin(phase))*3,
@@ -298,21 +304,81 @@ function nearEncounterCue(){
   }
   return best;
 }
+function nextCageWaypoint(){
+  let target=null,nearest=Infinity;
+  for(const cage of cages.values()){
+    if(!cage.hp)continue;
+    const distance=(cage.x-rabbit.x)**2+(cage.y-rabbit.y)**2;
+    if(distance<nearest){target=cage;nearest=distance;}
+  }
+  if(!target){
+    // Returning along a street of open cages should point to the next unopened batch.
+    const row=Math.floor(rabbit.y/Street.period);
+    for(let span=1;!target;span++){
+      for(const next of [row+span,row-span]){
+        if(cageHistory.has('cage/'+next+'/0') && cageHistory.has('cage/'+next+'/1'))continue;
+        const y=(next+.4)*Street.period;
+        target={x:Street.road(y).center,y};
+        break;
+      }
+    }
+  }
+  return reachesStreet()?Street.next(rabbit,target,BODY_CLEARANCE):target;
+}
+function drawRouteMarker(target,label,inWorld=false){
+  const height=target.h || 0;
+  const point=P(target.x,target.y,height+17);
+  const visible=inWorld && point.x>32 && point.x<w-32 && point.y>155 && point.y<h-135;
+  const dx=target.x-rabbit.x,dy=target.y-rabbit.y;
+  const distance=Math.hypot(dx,dy)||1;
+  const fromHeight=rabbit.elevation+36;
+  const start=P(rabbit.x,rabbit.y,fromHeight);
+  const tip=P(rabbit.x+dx/distance*55,rabbit.y+dy/distance*55,fromHeight);
+  const angle=visible?Math.PI/2:Math.atan2(tip.y-start.y,tip.x-start.x);
+  const ux=Math.cos(angle),uy=Math.sin(angle);
+  const halfW=Math.max(50,w/2-39), halfH=Math.max(38,h/2-155);
+  const scale=1/Math.max(Math.abs(ux)/halfW,Math.abs(uy)/halfH);
+  const x=visible?point.x:w/2+ux*scale, y=visible?point.y-15:h/2+uy*scale;
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  const arrowTip=visible?17:24;
+  ctx.beginPath();ctx.moveTo(arrowTip,0);ctx.lineTo(arrowTip-10,-5);ctx.lineTo(arrowTip-10,5);ctx.closePath();
+  ctx.fillStyle='#f7dfaf';ctx.fill();ctx.restore();
+  ctx.beginPath();ctx.roundRect(x-18,y-10,36,20,7);
+  ctx.fillStyle='#29434a';ctx.fill();ctx.lineWidth=1.3;ctx.strokeStyle='#efcd93';ctx.stroke();
+  paintLabel(label,'#fff1d5',x,y,13);
+}
+function drawRooftopRoute(){
+  if(rabbit.falling)return;
+  const row=Math.round((rabbit.y-Street.period*.3)/(3*Street.period))*3;
+  const lot=rabbit.terraceLot || Street.buildings(row).find(b=>b.terrace);
+  if(!lot)return;
+  const t=lot.terrace, y=(lot.y0+t.laneEnd)*.5;
+  if(rabbit.visitedRoof===lot){
+    drawRouteMarker({x:lot.side>0?lot.x1:lot.x0,y,h:t.height},'跃下',true);
+  }else if(rabbit.surfaceHeight>0){
+    drawRouteMarker({x:t.entrance+lot.side*(t.run+12),y,h:t.height},'天台',true);
+  }else{
+    drawRouteMarker({x:t.entrance-lot.side*14,y},'外梯',true);
+  }
+}
 function drawRescueSignal(cue){
   const showAction=cue.close && (performance.now()>=noticeUntil || noticePriority<NOTICE.danger);
-  const width=108, height=showAction?51:33, center=clamp(cue.x,width*.5+6,w-width*.5-6);
+  const shipment=RUN.lv && !cue.close;
+  const width=shipment?124:108, height=showAction?51:33, center=clamp(cue.x,width*.5+6,w-width*.5-6);
   const base=cue.y+(reducedMotion.matches?0:Math.sin(gtime*4)*2);
   const pointer=clamp(cue.x,center-width*.5+11,center+width*.5-11);
   ctx.fillStyle='#852e43';ctx.strokeStyle='#ffdfb6';ctx.lineWidth=2.4;ctx.lineJoin='round';
   ctx.beginPath();ctx.roundRect(center-width*.5,base-height,width,height,11);ctx.stroke();ctx.fill();
   ctx.beginPath();ctx.moveTo(pointer-6,base-1);ctx.lineTo(pointer,base+8);ctx.lineTo(pointer+8,base-1);
   ctx.stroke();ctx.fill();
-  paintLabel('救救我！','#fff9e5',center,base-height+16,21);
+  paintLabel(shipment?'待运实验兔':'救救我！','#fff9e5',center,base-height+16,shipment?17:21);
   if(showAction)paintLabel('滚动开门','#ffdfae',center,base-13,13);
 }
-function drawEncounterLabels(cue){
+function drawEncounterLabels(cue,roofGoal){
   if(state!=='play')return;
-  if(cue)drawRescueSignal(cue);
+  if(roofGoal)drawRooftopRoute();
+  else if(cue)drawRescueSignal(cue);
+  else if(pendingRescueCount()>0)drawRouteMarker(nextCageWaypoint(),'兔笼');
   for(const p of people){
     if(p.type!==4 || p.hp<=0 || !nearWorld(p.x,p.y,400,760))continue;
     const a=P(p.x,p.y,p.sc*57+p.z);

@@ -170,7 +170,7 @@ button{font-family:inherit;cursor:pointer}
 .node small{position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);font-size:13px;letter-spacing:-1px;white-space:nowrap;color:#ffe45e;-webkit-text-stroke:3px var(--o);paint-order:stroke fill}
 .node.boss{width:82px;height:82px;margin:-41px 0 0 -41px;background:#ff6a5d;color:#fff;-webkit-text-stroke:4px var(--o);paint-order:stroke fill;font-size:30px}
 .node.lock{background:#8d8aa0;color:#d8d5e6;-webkit-text-stroke:0;filter:none}
-.node.cur{animation:pulse 1.1s infinite;background:var(--green)}
+.node.cur{background:var(--green)}
 .node .nm{position:absolute;top:-19px;left:50%;transform:translateX(-50%);white-space:nowrap;font:800 11px/1 sans-serif;color:#fff;-webkit-text-stroke:3px var(--o);paint-order:stroke fill}
 #brief{background:#000b;z-index:20}
 #brief .card{width:84%;max-width:340px;text-align:left}
@@ -244,7 +244,7 @@ button{font-family:inherit;cursor:pointer}
 #achToast{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);transform:translate(-50%,-140%);z-index:30;background:var(--o);color:#ffe45e;border:3px solid #ffe45e;border-radius:16px;padding:9px 16px;font:900 14px/1.3 sans-serif;text-align:center;transition:transform .35s cubic-bezier(.2,1.4,.4,1);pointer-events:none;white-space:nowrap}
 #achToast:not(.show){visibility:hidden}#achToast.show{transform:translate(-50%,0)}
 </style>
-<link rel="stylesheet" href="assets/ui/arcade.css?v=roll-1">
+<link rel="stylesheet" href="assets/ui/arcade.css?v=research-harbor-1">
 </head>
 <body>
 <div id="game" tabindex="-1" aria-label="兔耳狂拍游戏">
@@ -352,7 +352,7 @@ button{font-family:inherit;cursor:pointer}
     <div class="card pauseBoard">
       <div class="pauseStamp" aria-hidden="true"><i></i><i></i></div>
       <h3>暂停</h3>
-      <div id="pauseRound"></div>
+      <div id="pauseRound"></div><div id="pauseObjective" class="campaignStory hidden"></div>
       <button class="btn green" id="pResume"><i class="playMark" aria-hidden="true"></i>继续游戏</button>
       <button class="btn blue sm" id="pRetry"><span aria-hidden="true">↻</span>重新开始</button>
       <div class="row"><button class="btn sm" id="pHelp">玩法</button><button class="btn sm" id="pSnd"><i class="speakerMark" aria-hidden="true"></i><span id="pSndLabel">音效</span></button></div>
@@ -368,12 +368,12 @@ button{font-family:inherit;cursor:pointer}
     <div class="card">
       <h3>玩法</h3>
       <ul>
-        <li>拖动左下摇杆，急转弯甩耳。也能从下半屏空地起拖。拐进横巷能绕楼，借墙反弹能接连击。</li>
+        <li>拖动左下摇杆，急转弯甩耳。也能从下半屏空地起拖。沿箭头跑上楼梯，从屋顶边缘跑出就能跳回街上。</li>
         <li>点「旋风」清场。点「滚动」向前翻跟斗，撞飞路人或撞开兔笼。</li>
         <li>靠近胡萝卜即可拾取。连续拍飞会进入狂热，升级时选一张成长卡。</li>
         <li>遇到红色冲锋线就横移；持盾路人要绕到侧后方，或用旋风、特技破防。</li>
         <li>泡泡弹可用甩耳、旋风、滚动或金钟罩反弹。看到捕网先横移。</li>
-        <li>闯关有三波。无尽从 2 分 30 秒起出现 Boss，此后每 90 秒再来一只。</li>
+        <li>闯关共五章，每章 20 关，第 20 关迎战首领。无尽模式从 2 分 30 秒起出现 Boss，此后每 90 秒再来一只。</li>
       </ul>
       <button class="btn red" id="helpClose">知道啦</button>
     </div>
@@ -381,24 +381,32 @@ button{font-family:inherit;cursor:pointer}
   <div id="achToast"></div>
 </div>
 <script src="assets/rabbit/fur-grain.js"></script>
+<script src="assets/rabbit/campaign.js?v=research-harbor-1"></script>
 <script src="assets/rabbit/hero-mesh.js"></script>
 <script src="assets/rabbit/hero-render.js"></script>
 <script src="assets/audio/samples.js"></script>
-<script src="assets/audio/engine.js?v=roll-1"></script>
+<script src="assets/audio/engine.js?v=research-harbor-1"></script>
+<script src="assets/rabbit/rooftops.js"></script>
 <script src="assets/rabbit/building-damage.js"></script>
-<script src="assets/rabbit/encounters.js?v=roll-1"></script>
-<script src="assets/rabbit/power-ups.js?v=roll-1"></script>
-<script src="assets/rabbit/encounter-art.js?v=roll-1"></script>
-<script src="assets/rabbit/laser-art.js?v=hero-1"></script>
+<script src="assets/rabbit/district-architecture.js"></script>
+<script src="assets/rabbit/encounters.js?v=research-harbor-1"></script>
+<script src="assets/rabbit/power-ups.js?v=research-harbor-1"></script>
+<script src="assets/rabbit/encounter-art.js?v=research-harbor-1"></script>
+<script src="assets/rabbit/laser-art.js?v=research-harbor-1"></script>
 <script id="street-rules">
 'use strict';
 // 地块、路缘和碰撞共享世界坐标。跨街的空隙在每个路口连续。
 const Street = (() => {
   const period=640, edge=1000, roadHalf=180, parallel=762, cache=new Map();
-  let district=0;
-  function setMap(map){ if(map!==district){district=map;cache.clear();} }
+  let district=0,variant=0,phase=0;
+  function setMap(map,layout=0){
+    if(map===district && layout===variant)return;
+    district=map;variant=layout;
+    phase=district*.82+variant*2.39996;
+    cache.clear();
+  }
   function road(y){
-    const p=district*.82;
+    const p=phase;
     return {center:52*Math.sin(y*.004+p)+19*Math.sin(y*.009-p),
       half:roadHalf+25*Math.cos(y*.0055+p)+11*Math.sin(y*.012-p)};
   }
@@ -407,7 +415,7 @@ const Street = (() => {
     if(cached) return cached;
     const lots=[];
     for(let slot=0;slot<2;slot++) for(const side of [-1,1]){
-      const ordinal=row*4+slot*2+(side+1)/2, key=ordinal+district*7;
+      const ordinal=row*4+slot*2+(side+1)/2, key=ordinal+district*7+variant*23;
       const roll=(n)=>{const v=Math.sin(key*73.37+n*41.61+4.7)*43758.5453;return v-Math.floor(v);};
       const y0=row*period+(slot?458+roll(1)*12:95+roll(1)*38);
       const y1=row*period+(slot?542+roll(2)*22:285+roll(2)*19);
@@ -422,7 +430,7 @@ const Street = (() => {
     }
     // Beyond the parallel street, irregular groups of shops alternate with open squares.
     for(const side of [-1,1]){
-      const key=row*17+(side>0?7:3)+district*5;
+      const key=row*17+(side>0?7:3)+district*5+variant*11;
       if(((key%4)+4)%4===0)continue;
       const front=lots[side<0?0:1],offset=front.accent*72;
       const inner=parallel+129+offset*.28, outer=inner+70+front.scale*21;
@@ -430,39 +438,44 @@ const Street = (() => {
         x0:side<0?-outer:inner,x1:side<0?-inner:outer,
         y0:row*period+93+offset,y1:row*period+235+offset*1.6});
     }
+    if(row%3===0){
+      const lot=lots[row%6===0?0:1], width=lot.x1-lot.x0;
+      lot.terrace={entrance:lot.side>0?lot.x0:lot.x1, run:Math.min(126,width*.59),
+        height:[76,84,68,74,82][district], laneEnd:lot.y1-36, steps:12};
+    }
     if(cache.size>64)cache.delete(cache.keys().next().value);
     cache.set(row,lots);return lots;
   }
-  function block(x,y,radius,fixtures){
+  function block(x,y,radius,fixtures,ignore){
     if(fixtures)for(const b of fixtures)if(x>b.x0-radius && x<b.x1+radius && y>b.y0-radius && y<b.y1+radius)return b;
     if(Math.abs(x)<65-radius || Math.abs(x)>edge+radius)return null;
     const first=Math.floor((y-radius)/period),last=Math.floor((y+radius)/period);
     for(let row=first;row<=last;row++) for(const b of buildings(row))
-      if(x>b.x0-radius && x<b.x1+radius && y>b.y0-radius && y<b.y1+radius)return b;
+      if(b!==ignore && x>b.x0-radius && x<b.x1+radius && y>b.y0-radius && y<b.y1+radius)return b;
     return null;
   }
-  function free(x,y,radius=15,out={},fixtures){
+  function free(x,y,radius=15,out={},fixtures,ignore){
     x = Math.max(-edge+radius, Math.min(edge-radius,x));
-    const b = block(x,y,radius,fixtures);
+    const b = block(x,y,radius,fixtures,ignore);
     if(!b){out.x=x;out.y=y;return out;}
     const choices = [[b.x0-radius,y],[b.x1+radius,y],[x,b.y0-radius],[x,b.y1+radius]];
     choices.sort((a,c) => Math.hypot(a[0]-x,a[1]-y)-Math.hypot(c[0]-x,c[1]-y));
-    const clear=choices.find(([cx,cy])=>Math.abs(cx)<=edge-radius && !block(cx,cy,radius,fixtures)) || [b.side<0?b.x1+radius:b.x0-radius,y];
+    const clear=choices.find(([cx,cy])=>Math.abs(cx)<=edge-radius && !block(cx,cy,radius,fixtures,ignore)) || [b.side<0?b.x1+radius:b.x0-radius,y];
     out.x=clear[0];out.y=clear[1];return out;
   }
   const moveEnd={x:0,y:0};
-  function move(p, dx, dy, radius, fixtures) {
+  function move(p, dx, dy, radius, fixtures, ignore) {
     if(!fixtures && Math.max(Math.abs(p.x),Math.abs(p.x+dx))<65-radius){
       p.x+=dx;p.y+=dy;return {nx:0,ny:0,blocker:null};
     }
-    free(p.x,p.y,radius,p,fixtures);
+    free(p.x,p.y,radius,p,fixtures,ignore);
     const endX=Math.max(-edge+radius,Math.min(edge-radius,p.x+dx));
     let nx=endX===p.x+dx?0:-Math.sign(dx), ny=0, blocker=null;
     dx=endX-p.x;
     // Sweep the full displacement first; the unused part can still slide along the contacted face.
     for(let pass=0;pass<2 && (dx || dy);pass++){
       const end=moveEnd;end.x=p.x+dx;end.y=p.y+dy;
-      const b=firstWall(p,end,radius,fixtures);
+      const b=firstWall(p,end,radius,fixtures,ignore);
       if(!b){p.x=end.x;p.y=end.y;break;}
       const t=intercept(p,end,b,radius);
       p.x+=t*dx;p.y+=t*dy;
@@ -475,8 +488,8 @@ const Street = (() => {
     }
     return {nx,ny,blocker};
   }
-  function clipEar(a,end,radius){
-    const b=firstWall(a,end,radius);
+  function clipEar(a,end,radius,ignore){
+    const b=firstWall(a,end,radius,null,ignore);
     let fraction=b?intercept(a,end,b,radius):1;
     const dx=end.x-a.x;
     if(dx>0) fraction=Math.min(fraction,(edge-radius-a.x)/dx);
@@ -493,7 +506,7 @@ const Street = (() => {
     if (dy) { const s=(b.y0-r-a.y)/dy, t=(b.y1+r-a.y)/dy; lo=Math.max(lo,Math.min(s,t)); hi=Math.min(hi,Math.max(s,t)); }
     return hi>lo+.00001 ? lo : Infinity;
   }
-  function firstWall(a,z,r,fixtures) {
+  function firstWall(a,z,r,fixtures,ignore) {
     const minX=Math.min(a.x,z.x), maxX=Math.max(a.x,z.x);
     let first=null, nearest=Infinity;
     if(fixtures)for(const b of fixtures){
@@ -504,10 +517,16 @@ const Street = (() => {
     const minY=Math.min(a.y,z.y), maxY=Math.max(a.y,z.y);
     const begin=Math.floor((minY-r)/period), end=Math.floor((maxY+r)/period);
     for(let row=begin;row<=end;row++) for(const b of buildings(row)) {
-      if(maxX<=b.x0-r || minX>=b.x1+r || maxY<=b.y0-r || minY>=b.y1+r) continue;
+      if(b===ignore || maxX<=b.x0-r || minX>=b.x1+r || maxY<=b.y0-r || minY>=b.y1+r) continue;
       const t=intercept(a,z,b,r); if(t<nearest){ nearest=t; first=b; }
     }
     return first;
+  }
+  function terraceNear(x,y,pad=0){
+    const row=Math.floor(y/period);
+    if(row%3!==0 || Math.abs(x)<65-pad)return null;
+    const b=buildings(row)[row%6===0?0:1];
+    return x>=b.x0-pad && x<=b.x1+pad && y>=b.y0-pad && y<=b.y1+pad?b:null;
   }
   function next(a, goal, radius) {
     const b=firstWall(a,goal,radius);
@@ -530,7 +549,8 @@ const Street = (() => {
     }
     return target;
   }
-  return {period, edge, roadHalf, parallel, road, setMap, buildings, block, free, move, next, firstWall, clipEar};
+  return {period, edge, roadHalf, parallel, get variant(){return variant;}, get phase(){return phase;},
+    road, setMap, buildings, terraceNear, block, free, move, next, firstWall, clipEar};
 })();
 function pressureStage(t){return t<60?0:t<150?1:t<240?2:3;}
 function endlessPressure(t) {
@@ -709,51 +729,21 @@ const MAPS = [
   { id: 'city',  name: '繁华街道', sub: '兔子的第一站', icon: '🏙️', mod: { pspd: 1, fric: 9, dens: 1 },     modText: '没有特殊效果，热身最合适', boss: '大厨师傅', ev: ['drop', 'kids'] },
   { id: 'neon',  name: '霓虹夜街', sub: '夜生活才刚开始', icon: '🌃', mod: { pspd: 1.12, fric: 9, dens: 1 }, modText: '夜猫子更躁动：路人移动速度 +12%', boss: '霓虹 DJ', ev: ['rush', 'gold'] },
   { id: 'beach', name: '阳光海滩', sub: '度假的人最多', icon: '🏖️', mod: { pspd: 0.9, fric: 9, dens: 1.25 }, modText: '游客又多又懒：数量 +25%，速度 −10%', boss: '沙滩肌肉男', ev: ['gold', 'heavy'] },
-  { id: 'snow',  name: '雪地小镇', sub: '小心脚下打滑', icon: '❄️', mod: { pspd: 1, fric: 3.4, dens: 1 },  modText: '地面结冰：兔子会打滑，刹车很难', boss: '雪怪大王', ev: ['drop', 'rush'] }
+  { id: 'snow',  name: '雪地小镇', sub: '小心脚下打滑', icon: '❄️', mod: { pspd: 1, fric: 3.4, dens: 1 },  modText: '地面结冰：兔子会打滑，刹车很难', boss: '雪怪大王', ev: ['drop', 'rush'] },
+  { id: 'harbor', name:'归巢研究港', sub:'港口食品实验室', icon:'⚓', mod:{pspd:1.13,fric:8,dens:1.12}, modText:'轮班追捕：人群数量 +12%，移动速度 +13%', boss:'回收主管', ev:['charge','armor'] }
 ];
-
-/* 关卡：每张图 6 关，最后一关是 Boss。每关分 3 波，进度条按波次推进。
-   k = 目标类型，v = 目标数量（combo 关是"打出 v 次 cn 连击"，survive 关是坚持 v 秒，boss 关先拍飞 pre 个路人再打 Boss），
-   t = 时间上限(秒)，mob = 被围住多少人会被抬走，cap = 同屏路人上限，int = 刷人间隔，
-   w = 四种路人权重 [普通, 胖大叔, 熊孩子, 金色]，spd = 路人速度倍率，s2 / s3 = 第二、第三颗星的条件 */
-const LEVELS = [
-  // —— 繁华街道 ——
-  { n: '初出茅庐', k: 'ko', v: 70, t: 240, mob: 9, cap: 22, int: .85, w: [10, 1, 0, .4], spd: 1, s2: ['time', .4], s3: ['combo', 8], tip: '按住屏幕拖动，让大耳朵甩到路人！' },
-  { n: '熊孩子来了', k: 'kid', v: 55, t: 220, mob: 9, cap: 26, int: .8, w: [5, 0, 8, .3], spd: 1, s2: ['time', .4], s3: ['grab', 3], tip: '熊孩子跑得飞快，预判他们的路线。' },
-  { n: '胡萝卜大丰收', k: 'coins', v: 160, t: 230, mob: 9, cap: 28, int: .65, w: [8, 3, 3, 2.2], spd: 1, s2: ['time', .4], s3: ['combo', 10], tip: '金色路人会掉很多胡萝卜！' },
-  { n: '连击练习', k: 'combo', v: 8, cn: 6, t: 220, mob: 9, cap: 34, int: .55, w: [10, 1, 3, .5], spd: 1, s2: ['time', .4], s3: ['combo', 18], tip: '甩飞的路人还能撞倒别人，打出保龄球！' },
-  { n: '大叔军团', k: 'heavy', v: 55, t: 230, mob: 9, cap: 28, int: .6, w: [4, 8, 1, .5], spd: 1, s2: ['time', .4], s3: ['grab', 4], tip: '胖大叔要拍两下才会倒。' },
-  { n: 'Boss：大厨师傅', k: 'boss', v: 1, pre: 45, t: 330, mob: 9, cap: 30, int: .55, w: [8, 2, 3, .5], spd: 1, boss: 60, s2: ['time', .4], s3: ['grab', 5], tip: '先清场，Boss 会在第三波登场。他一个人算 3 个围观者！' },
-  // —— 霓虹夜街 ——
-  { n: '夜幕降临', k: 'ko', v: 130, t: 250, mob: 9, cap: 32, int: .52, w: [9, 2, 3, .5], spd: 1, s2: ['time', .4], s3: ['combo', 12] },
-  { n: '金光闪闪', k: 'gold', v: 26, t: 250, mob: 9, cap: 32, int: .5, w: [8, 2, 3, 2.6], spd: 1, s2: ['time', .4], s3: ['grab', 4], tip: '金色路人一闪一闪，抓紧追！' },
-  { n: '坚持住', k: 'survive', v: 150, t: 150, mob: 8, cap: 40, int: .38, w: [8, 3, 4, .3], spd: 1.05, s2: ['ko', 60], s3: ['grab', 4], tip: '这一关被围住 8 人就会被抬走。' },
-  { n: '疯狂连拍', k: 'combo', v: 7, cn: 8, t: 240, mob: 9, cap: 42, int: .38, w: [10, 2, 4, .5], spd: 1, s2: ['time', .4], s3: ['combo', 24] },
-  { n: '熊孩子狂欢', k: 'kid', v: 85, t: 240, mob: 9, cap: 40, int: .4, w: [4, 1, 9, .4], spd: 1.05, s2: ['time', .4], s3: ['grab', 4] },
-  { n: 'Boss：霓虹 DJ', k: 'boss', v: 1, pre: 55, t: 350, mob: 9, cap: 36, int: .45, w: [8, 3, 4, .6], spd: 1.05, boss: 80, s2: ['time', .4], s3: ['grab', 5] },
-  // —— 阳光海滩 ——
-  { n: '沙滩派对', k: 'ko', v: 150, t: 270, mob: 9, cap: 36, int: .45, w: [9, 3, 3, .6], spd: 1, s2: ['time', .4], s3: ['combo', 12] },
-  { n: '防晒大叔', k: 'heavy', v: 75, t: 270, mob: 9, cap: 34, int: .5, w: [4, 9, 2, .5], spd: 1, s2: ['time', .4], s3: ['grab', 4] },
-  { n: '海边寻宝', k: 'coins', v: 300, t: 270, mob: 9, cap: 38, int: .42, w: [8, 4, 3, 2.6], spd: 1, s2: ['time', .4], s3: ['combo', 12] },
-  { n: '浪里个浪', k: 'survive', v: 180, t: 180, mob: 8, cap: 46, int: .34, w: [7, 5, 4, .3], spd: 1.05, s2: ['ko', 90], s3: ['grab', 4] },
-  { n: '金牌沙雕', k: 'gold', v: 34, t: 280, mob: 9, cap: 38, int: .42, w: [8, 3, 3, 3], spd: 1, s2: ['time', .4], s3: ['grab', 4] },
-  { n: 'Boss：沙滩肌肉男', k: 'boss', v: 1, pre: 65, t: 370, mob: 9, cap: 38, int: .42, w: [8, 4, 4, .6], spd: 1, boss: 100, s2: ['time', .4], s3: ['grab', 5] },
-  // —— 雪地小镇 ——
-  { n: '初雪', k: 'ko', v: 170, t: 290, mob: 9, cap: 34, int: .46, w: [9, 3, 3, .6], spd: 1, s2: ['time', .4], s3: ['combo', 12], tip: '冰面很滑，提前松手刹车。' },
-  { n: '打雪仗', k: 'combo', v: 9, cn: 8, t: 280, mob: 9, cap: 40, int: .4, w: [10, 3, 4, .5], spd: 1, s2: ['time', .4], s3: ['combo', 28] },
-  { n: '冰上漂移', k: 'kid', v: 120, t: 290, mob: 9, cap: 38, int: .38, w: [4, 1, 9, .5], spd: 1.05, s2: ['time', .4], s3: ['grab', 4] },
-  { n: '暴风雪', k: 'survive', v: 210, t: 210, mob: 8, cap: 48, int: .32, w: [7, 5, 5, .3], spd: 1.1, s2: ['ko', 120], s3: ['grab', 4] },
-  { n: '金雪人', k: 'gold', v: 40, t: 300, mob: 9, cap: 42, int: .38, w: [8, 3, 4, 3.2], spd: 1.05, s2: ['time', .4], s3: ['grab', 4] },
-  { n: 'Boss：雪怪大王', k: 'boss', v: 1, pre: 75, t: 400, mob: 9, cap: 40, int: .4, w: [8, 4, 5, .7], spd: 1.05, boss: 130, s2: ['time', .4], s3: ['grab', 5], tip: '最终 Boss！冰面上更要小心。' }
-];
-LEVELS.forEach((l, i) => { l.i = i; l.map = (i / 6) | 0; l.idx = i % 6; l.isBoss = l.k === 'boss'; l.reward = 60 + l.map * 40 + l.idx * 18; });
 
 const OBJ_TXT = {
   ko: v => '拍飞 ' + v + ' 个路人', kid: v => '拍飞 ' + v + ' 个熊孩子', heavy: v => '拍飞 ' + v + ' 个胖大叔', gold: v => '拍飞 ' + v + ' 个金色路人',
-  coins: v => '收集 ' + v + ' 根胡萝卜', combo: (v, l) => '打出 ' + v + ' 次 ' + l.cn + ' 连击', survive: v => '坚持 ' + v + ' 秒不被抬走', boss: (v, l) => '拍飞 ' + l.pre + ' 个路人，再击败 Boss'
+  coins: v => '收集 ' + v + ' 根胡萝卜', combo: (v, l) => '打出 ' + v + ' 次 ' + l.cn + ' 连击', survive: v => '坚持 ' + v + ' 秒不被抬走',
+  rescue: v => '打开兔笼，救出 ' + v + ' 只小兔', rooftop: () => '跑上天台，从屋顶边缘跃下落地', boss: (v, l) => '拍飞 ' + l.pre + ' 个路人，再击败' + MAPS[l.map].boss
 };
-const OBJ_SHORT = { ko: '拍飞', kid: '熊孩子', heavy: '大叔', gold: '金色', coins: '胡萝卜', combo: '连击', survive: '坚持', boss: 'Boss' };
-const objText = l => OBJ_TXT[l.k](l.v, l);
+const OBJ_SHORT = { ko: '拍飞', kid: '熊孩子', heavy: '大叔', gold: '金色', coins: '胡萝卜', combo: '连击', survive: '坚持', rescue:'救兔', rooftop:'天台跃下', boss: 'Boss' };
+function objText(l) {
+  const main = OBJ_TXT[l.k](l.v, l);
+  if (l.afterBoss) return main + '，最后救出 ' + l.afterBoss + ' 只小兔';
+  return l.quota ? main + '，并救出 ' + l.quota + ' 只小兔' : main;
+}
 function condText(c) {
   return { time: p => '剩余时间 ≥ ' + Math.round(p * 100) + '%', combo: n => '最高连击 ≥ ' + n, ko: n => '总共拍飞 ≥ ' + n + ' 人', grab: n => '被围住最多不超过 ' + n + ' 人', coins: n => '收集胡萝卜 ≥ ' + n }[c[0]](c[1]);
 }
@@ -845,7 +835,8 @@ const ACHG = [
   { id: 'boss0', icon: '👨‍🍳', name: '大厨退散',   desc: () => '击败繁华街道的 Boss',   stat: 'boss0', goals: [1], rewards: [150] },
   { id: 'boss1', icon: '🎧', name: 'DJ 下台',     desc: () => '击败霓虹夜街的 Boss',   stat: 'boss1', goals: [1], rewards: [250] },
   { id: 'boss2', icon: '💪', name: '沙滩终结者',  desc: () => '击败阳光海滩的 Boss',   stat: 'boss2', goals: [1], rewards: [350] },
-  { id: 'boss3', icon: '⛄', name: '雪怪终结者',  desc: () => '击败最终 Boss 雪怪大王', stat: 'boss3', goals: [1], rewards: [600] }
+  { id: 'boss3', icon: '⛄', name: '雪怪终结者',  desc: () => '击败雪地小镇的雪怪大王', stat: 'boss3', goals: [1], rewards: [600] },
+  { id: 'boss4', icon: '🐇', name: '一起回家', desc: () => '击败回收主管，救出最后一批小兔', stat: 'boss4', goals: [1], rewards: [800] }
 ];
 const achKey = (g, i) => g.id + '#' + i;
 const achClaimed = (g, i) => !!SAVE.achs[achKey(g, i)];
@@ -883,9 +874,9 @@ const claimCount = () => achReadyCount() + dailyReadyCount();
 /* ---------- 存档 ---------- */
 const SAVE_KEY = 'rabbitEarSave2';
 function freshSave() {
-  return { carrots: 0, earned: 0, stars: new Array(LEVELS.length).fill(0), skins: ['snow','peach'], skin: 'snow', skills: ['dash'], skill: 'dash',
+  return { campaignVersion: 2, carrots: 0, earned: 0, stars: new Array(LEVELS.length).fill(0), skins: ['snow','peach'], skin: 'snow', skills: ['dash'], skill: 'dash',
     up: { ear: 0, spin: 0, speed: 0, coin: 0, cd: 0 }, stats: { ko: 0, gold: 0, heavy: 0, kid: 0, maxCombo: 0, runs: 0, wins: 0, fever: 0 },
-    achs: {}, daily: null, endless: [0, 0, 0, 0], map: 0, sound: true, seenHelp: false };
+    achs: {}, daily: null, endless: MAPS.map(() => 0), map: 0, sound: true, seenHelp: false };
 }
 let SAVE = freshSave();
 function loadSave() {
@@ -893,8 +884,19 @@ function loadSave() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const o = JSON.parse(raw), f = freshSave();
-      SAVE = Object.assign(f, o, { up: Object.assign(f.up, o.up), stats: Object.assign(f.stats, o.stats) });
-      while (SAVE.stars.length < LEVELS.length) SAVE.stars.push(0);
+      const oldStars = Array.isArray(o.stars) ? o.stars : [];
+      const legacy = !o.campaignVersion && oldStars.length <= 24;
+      const stars = f.stars;
+      for (const [i, value] of oldStars.entries()) {
+        // Each old district had five regular stops and a boss. Boss clears still unlock their achievements.
+        const slot = i % 6;
+        const dest = legacy ? stageId(Math.floor(i / 6), slot === 5 ? STAGES_PER_MAP - 1 : slot) : i;
+        if (dest < stars.length) stars[dest] = Math.max(0, Math.min(3, Math.floor(Number(value) || 0)));
+      }
+      const endless = f.endless.map((_, i) => Math.max(0, Number(o.endless?.[i]) || 0));
+      SAVE = { ...f, ...o, up:{...f.up, ...o.up}, stats:{...f.stats, ...o.stats},
+        campaignVersion:f.campaignVersion, stars, endless, map:MAP_ORDER.includes(o.map) ? o.map : 0 };
+      if (legacy) saveNow();
     }
   } catch (_) {}
 }
@@ -904,11 +906,8 @@ loadSave();
 
 const starsTotal = () => SAVE.stars.reduce((a, b) => a + b, 0);
 const TRIAL_MODE=true;
-const MAP_ORDER=[0,2,3,1];
-const LEVEL_ORDER=MAP_ORDER.flatMap(m=>Array.from({length:6},(_,i)=>m*6+i));
-const chapterNumber=m=>MAP_ORDER.indexOf(m)+1;
 const nextChapterLevel=i=>LEVEL_ORDER[LEVEL_ORDER.indexOf(i)+1];
-const lvUnlocked=i=>Boolean(LEVELS[i]) && (TRIAL_MODE || i===LEVEL_ORDER[0] || SAVE.stars[LEVEL_ORDER[LEVEL_ORDER.indexOf(i)-1]]>0);
+const lvUnlocked=i=>Boolean(LEVELS[i]) && (TRIAL_MODE || SAVE.stars[i]>0 || i===LEVEL_ORDER[0] || SAVE.stars[LEVEL_ORDER[LEVEL_ORDER.indexOf(i)-1]]>0);
 const ownsSkin=id=>TRIAL_MODE || SAVE.skins.includes(id);
 const ownsSkill=id=>TRIAL_MODE || SAVE.skills.includes(id);
 function spendCarrots(price){
@@ -916,7 +915,7 @@ function spendCarrots(price){
   if(SAVE.carrots<price)return false;
   SAVE.carrots-=price;return true;
 }
-const mapUnlocked = m => lvUnlocked(m * 6);
+const mapUnlocked = m => lvUnlocked(stageId(m, 0));
 const lvCleared = i => SAVE.stars[i] > 0;
 const skinOf = id => RSKINS.find(s => s.id === id) || RSKINS[0];
 const spOf = id => SPECIALS.find(s => s.id === id) || SPECIALS[0];
@@ -961,10 +960,8 @@ function statVal(k) {
     case 'skins': return SAVE.skins.length;
     case 'upTotal': return Object.values(SAVE.up).reduce((a, b) => a + b, 0);
     case 'endless': return Math.max(...SAVE.endless);
-    case 'boss0': return SAVE.stars[5] > 0 ? 1 : 0;
-    case 'boss1': return SAVE.stars[11] > 0 ? 1 : 0;
-    case 'boss2': return SAVE.stars[17] > 0 ? 1 : 0;
-    case 'boss3': return SAVE.stars[23] > 0 ? 1 : 0;
+    case 'boss0': case 'boss1': case 'boss2': case 'boss3': case 'boss4':
+      return lvCleared(stageId(Number(k.slice(4)), STAGES_PER_MAP - 1)) ? 1 : 0;
     default: return S[k] || 0;
   }
 }
@@ -974,7 +971,7 @@ function addCarrots(n) { SAVE.carrots += n; SAVE.earned += n; }
 let state = 'menu';            // menu | play | lifted | over
 let score = 0, gtime = 0, ptime = 0, combo = 0, comboT = 0, maxCombo = 0;
 let shake = 0, hitstop = 0, grabN = 0, liftT = 0, spawnT = 0, demoT = 0;
-const rabbit = { x: 0, y: 0, vx: 0, vy: 0, face: 0, bob: 0, z: 0, spin: 0, spinCD: 0, earUp: 1, sq: 0, hurt: 0, joy: 0, yaw: Math.PI, hp:RABBIT_HP, hitGuard:0, size:1, rage:0, laser:0 };
+const rabbit = { x: 0, y: 0, vx: 0, vy: 0, face: 0, bob: 0, z: 0, elevation:0, surfaceHeight:0, falling:false, fallSpeed:0, terraceLot:null, visitedRoof:null, roofDrop:false, spin: 0, spinCD: 0, earUp: 1, sq: 0, hurt: 0, joy: 0, yaw: Math.PI, hp:RABBIT_HP, hitGuard:0, size:1, rage:0, laser:0 };
 let trail = [];                // 兔子走过的红色路径点
 const EN=10, EL=12.25;
 const WALK_SPEED=201;
@@ -996,8 +993,8 @@ function accentCount(n){
 
 function earBase(side) {
   const yaw=rabbit.yaw-rabbit.twirl, c=Math.cos(yaw),s=Math.sin(yaw),joint=earJoints[side>0?1:0];
-  const base={x:rabbit.x+joint.x*c+joint.y*s,y:rabbit.y-joint.x*s+joint.y*c,h:joint.h};
-  if(!PREV_SKIN && Street.block(base.x,base.y,earWallPadding()))Street.free(base.x,base.y,earWallPadding(),base);
+  const base={x:rabbit.x+joint.x*c+joint.y*s,y:rabbit.y-joint.x*s+joint.y*c,h:joint.h+rabbit.elevation};
+  if(!PREV_SKIN && Street.block(base.x,base.y,earWallPadding(),null,rabbit.terraceLot))Street.free(base.x,base.y,earWallPadding(),base,null,rabbit.terraceLot);
   return base;
 }
 function earWallPadding(){return EAR_CLEARANCE+18*(rabbit.size-1);}
@@ -1033,7 +1030,7 @@ const earEnd={x:0,y:0};
 function placeEarLink(a,p,length){
   const x=a.x+p.ux*length,y=a.y+p.uy*length;
   earEnd.x=x;earEnd.y=y;
-  const fraction=PREV_SKIN?1:Street.clipEar(a,earEnd,earWallPadding());
+  const fraction=PREV_SKIN?1:Street.clipEar(a,earEnd,earWallPadding(),rabbit.terraceLot);
   const dx=(x-a.x)*fraction,dy=(y-a.y)*fraction;
   let height=length*p.uh;
   if(fraction<.99999) height=Math.sqrt(Math.max(0,length*length-dx*dx-dy*dy));
@@ -1128,12 +1125,13 @@ function stepEars(dt,initial=false){
 }
 
 // Each curb slot belongs to a world row. Damage survives leaving and revisiting a street.
-const TREE_KINDS=['linden','cherry','palm','spruce'];
+const TREE_KINDS=['linden','cherry','palm','spruce','olive'];
 const PROP_TYPES={
   linden: {shape:'tree',hits:4,width:12,depth:12,height:77,material:'wood',paint:'#88b86e'},
   cherry: {shape:'tree',hits:3,width:11,depth:11,height:68,material:'wood',paint:'#d587b1'},
   palm:   {shape:'tree',hits:4,width:10,depth:10,height:91,material:'wood',paint:'#67ab73'},
   spruce: {shape:'tree',hits:5,width:12,depth:12,height:84,material:'wood',paint:'#598e79'},
+  olive:  {shape:'tree',hits:4,width:10,depth:10,height:62,material:'wood',paint:'#789381'},
   taxi:      {shape:'car', hits:5, width:20,depth:36,height:31, material:'tin', paint:'#eab459'},
   flower:    {shape:'stall',hits:4,width:25,depth:17,height:49, material:'wood',paint:'#78ac8e'},
   cafe:      {shape:'umbrella',hits:2,width:14,depth:14,height:53,material:'cloth',paint:'#d87861'},
@@ -1145,11 +1143,14 @@ const PROP_TYPES={
   buggy:     {shape:'car', hits:4,width:19,depth:29,height:30,material:'tin',paint:'#77b6a1'},
   sled:      {shape:'sled',hits:2,width:15,depth:27,height:18,material:'wood',paint:'#ac6e57'},
   cocoa:     {shape:'stall',hits:4,width:25,depth:18,height:52,material:'wood',paint:'#ab6966'},
-  snowvan:   {shape:'car',hits:5,width:21,depth:36,height:39,material:'tin',paint:'#819eaf'}
+  snowvan:   {shape:'car',hits:5,width:21,depth:36,height:39,material:'tin',paint:'#819eaf'},
+  reefer:    {shape:'car',hits:5,width:21,depth:36,height:39,material:'tin',paint:'#8ba9a5'},
+  freight:   {shape:'pallet',hits:4,width:22,depth:19,height:30,material:'wood',paint:'#b8996e'},
+  rollcage:  {shape:'trolley',hits:3,width:15,depth:18,height:41,material:'tin',paint:'#627d82'}
 };
 const DISTRICT_PROPS=[
   ['taxi','flower','cafe'],['arcade','noodles','delivery'],
-  ['parasol','buggy','icecream'],['sled','cocoa','snowvan']
+  ['parasol','buggy','icecream'],['sled','cocoa','snowvan'],['reefer','freight','rollcage']
 ];
 const streetProps=new Map(), propDamage=new Map(), treeBeds=new Map();
 let propRow=null;
@@ -1162,7 +1163,7 @@ function syncStreetProps(){
   for(let r=row-2;r<=row+2;r++) for(let slot=0;slot<10;slot++){
     const key=r+'/'+slot, side=slot%2?1:-1;
     if(streetProps.has(key) || (propDamage.get(key)===0 && (slot<6 || treeBeds.has(key))))continue;
-    const roll=hashN(r+2,slot+TM*11), idx=((r+slot)%3+3)%3;
+    const roll=hashN(r+2+Street.variant*5,slot+TM*11), idx=((r+slot+Street.variant)%3+3)%3;
     const tree=slot>=6, kind=tree?TREE_KINDS[TM]:DISTRICT_PROPS[TM][idx], def=PROP_TYPES[kind];
     const y=r*Street.period+(tree?(slot<8?100+roll*40:390+roll*68):
       slot<4?148+((slot*131+roll*75)%252):side*48);
@@ -1273,7 +1274,8 @@ function damageStreetProp(p,ux,uy,power){
 /* ========== 兔子本体 ========== */
 function moveRabbitOnStreet(dx,dy){
   const radius=BODY_CLEARANCE+(rabbit.size-1)*24;
-  return Street.move(rabbit,dx,dy,radius,state==='play'?cageColliders:undefined);
+  if(state!=='play')return Street.move(rabbit,dx,dy,radius);
+  return moveAcrossTerrace(rabbit,dx,dy,radius,cageColliders);
 }
 function updateRabbit(dt) {
   const rolling=ROLL.t>0, advancing=rolling && !ROLL.blocked;
@@ -1300,15 +1302,16 @@ function updateRabbit(dt) {
   const fromX=rabbit.x, fromY=rabbit.y, moveDt=rolling?Math.min(dt,ROLL.t):dt;
   const contact=moveRabbitOnStreet(rabbit.vx*moveDt,rabbit.vy*moveDt);
   if(SK.dash>0 || advancing){
-    if(contact.blocker?.kind!==undefined)strikeFacade(contact.blocker,rabbit.x,rabbit.y,28);
+    if(contact.blocker?.kind!==undefined)strikeFacade(contact.blocker,rabbit.x,rabbit.y,rabbit.elevation+28);
     if(contact.blocker?.cage)hitCage(contact.blocker.cage);
   }
-  const obstacle=state==='play'?propContact(rabbit):null;
+  if(state==='play')tickLedgeFall(rabbit,dt);
+  const obstacle=state==='play' && reachesStreet()?propContact(rabbit):null;
   const nx=contact.nx || obstacle?.nx || 0, ny=contact.ny || obstacle?.ny || 0;
   const normal=Math.hypot(nx,ny), ux=nx/(normal||1),uy=ny/(normal||1);
   const impact=Math.max(0,-rabbit.vx*ux-rabbit.vy*uy);
   if(advancing){
-    const struck=rollHits(fromX,fromY);
+    const struck=reachesStreet() && rollHits(fromX,fromY);
     if(impact>0){
       ROLL.blocked=true;
       rollDust(2);
@@ -1389,7 +1392,7 @@ function updateRabbit(dt) {
     if(Math.floor(Math.abs(rabbit.twirl)/TAU)>previousTurn && age<duration-.18) sfx.turnBeat(rabbit.spinDir);
     if(rabbit.spin<=dt) sfx.settle();
   }else rabbit.twirl=0;
-  if(!rolling && sp>12 && rabbit.spin<=0){
+  if(!rolling && !rabbit.falling && sp>12 && rabbit.spin<=0){
     const lastStep=Math.floor(rabbit.gait);
     const cadence=1.16+sp*.013, oldGait=rabbit.gait;
     rabbit.gait+=dt*cadence;
@@ -1403,7 +1406,11 @@ function updateRabbit(dt) {
   rabbit.recoil=Math.max(0,rabbit.recoil-dt*4.5);
   rabbit.glint=Math.max(0,rabbit.glint-dt);
   const lt = trail[trail.length - 1];
-  if (state === 'play' && (!lt || Math.hypot(rabbit.x - lt.x, rabbit.y - lt.y) > 9)) { trail.push({ x: rabbit.x, y: rabbit.y }); if (trail.length > 90) trail.shift(); }
+  if(state==='play' && !rabbit.falling && (!lt || Math.hypot(rabbit.x-lt.x,rabbit.y-lt.y)>9)){
+    if(lt && Math.abs((lt.h||0)-rabbit.surfaceHeight)>16)trail.length=0;
+    trail.push({x:rabbit.x,y:rabbit.y,h:rabbit.surfaceHeight});
+    if(trail.length>90)trail.shift();
+  }
   rabbit.bob += dt * (3 + sp * 0.055);
   rabbit.sq += (Math.min(1, sp / 150) - rabbit.sq) * Math.min(1, dt * 8);
   if (sp > 20) rabbit.face += (Math.sign(rabbit.vx) * 0.2 - rabbit.face) * Math.min(1, dt * 8);
@@ -1526,7 +1533,7 @@ function knockOut(p, dx, dy, power, bowl, special=false) {
 }
 
 function earHits() {
-  if (rabbit.earUp > 0.5) return;
+  if (rabbit.earUp > 0.5 || !reachesStreet()) return;
   for (const e of ears) {
     for (let i = 3; i < EN; i++) {
       const q = e.pts[i]; if (q.sp < 150) continue;
@@ -1633,6 +1640,7 @@ function update(dt) {
       if(d<(p.type===4?58:34) && playing && !(p.tangled>0) && vulnerable() && !Street.firstWall(p,rabbit,0)){p.st=3;p.ga=Math.atan2(p.y-rabbit.y,p.x-rabbit.x);p.gr=rnd(30,40);sfx.grab();}
       if (d > 1700) { if(p.type===4){Object.assign(p,Street.free(rabbit.x,rabbit.y+590,29));p.target=null;} else people.splice(i,1); continue; }
     } else if (p.st === 3) {
+      if(!reachesStreet()){p.st=0;p.target=null;p.pathT=0;continue;}
       if(p.type===4 && playing && updateThreat(p,dt,36)){p.st=0;continue;}
       grabN += p.type === 4 ? 3 : 1; p.ph += dt * 9;
       Street.free(rabbit.x+Math.cos(p.ga)*p.gr,rabbit.y+Math.sin(p.ga)*p.gr,10,p);
@@ -1678,7 +1686,7 @@ function update(dt) {
   if (people.length > 160) { let k = 0; for (let i = 0; i < people.length && people.length > 150; i++) if (people[i].st === 2) { people.splice(i, 1); i--; k++; } }
 
   if (playing || menu) { if(ROLL.t<=0)earHits(); bowling(); }
-  if(state==='play' && ROLL.t<=0 && rabbit.earUp<=.5){slapStreetProps();slapFacades();slapEncounters();strikeVehiclesWithEars();}
+  if(state==='play' && reachesStreet() && ROLL.t<=0 && rabbit.earUp<=.5){slapStreetProps();slapFacades();slapEncounters();strikeVehiclesWithEars();}
   if (state==='play') gameTick(dt,realDt);
   if (state === 'win' || state === 'fail') { RUN.endT += dt; tickSpecial(dt); updatePickups(dt); }
 
@@ -1730,21 +1738,52 @@ function setupRun(mode, idx) {
     bossDead: false, done: false, win: false, reason: '', stars: 0, newStars: 0, reward: 0, endT: 0, ach: [], first: false, lifted: false, prevBest: SAVE.endless[map],
     wave: -1, lull: 0, grace: 0, evId: '', evT: 0, burst: 0, burstT: 0, chains: 0, lastCard: 0, cardWait: 0, claimBefore: claimCount(), fevN: 0, rescue: 1 });
   FEV.g = 0; FEV.t = 0; FEV.idle = 0;
-  Object.assign(RUN,{nextBoss:150,bossCount:0,nextBounty:100,spotlight:0,slowT:0,cordon:null});
+  Object.assign(RUN,{nextBoss:150,bossCount:0,nextBounty:100,spotlight:0,slowT:0,cordon:null,
+    freed:0,freedBeforeBoss:0,rooftopLandings:0,rooftopReached:false});
   MAPMOD = Object.assign({}, MAPS[map].mod); MOB = lv ? lv.mob : 9;
   calcPerk();
   const sp=spOf(SAVE.skill);Object.assign(SK,{id:sp.id,cd:3,cdMax:sp.cd*PERK.skillCD,dash:0,q:0,shield:0,shieldRecovery:false,h:0});
   pickups = []; bombs = []; cardOffer = null;
   SAVE.map = map; SAVE.stats.runs++;
 }
+function recordCageRescue(count) {
+  if (state !== 'play' || RUN.done) return;
+  RUN.freed += count;
+  scoreDirty = true;
+}
+function recordRooftopLanding() {
+  if (state !== 'play' || RUN.done || RUN.lv?.k !== 'rooftop') return;
+  RUN.rooftopLandings++;
+  scoreDirty = true;
+}
+function pendingRescueCount() {
+  const l = RUN.lv;
+  if (!l || RUN.done) return 0;
+  if (l.afterBoss) return RUN.bossDead ? Math.max(0, l.afterBoss - (RUN.freed - RUN.freedBeforeBoss)) : 0;
+  return Math.max(0, (l.k === 'rescue' ? l.v : l.quota || 0) - RUN.freed);
+}
 function objProgress() {
   const l = RUN.lv; if (!l) return 0;
-  switch (l.k) { case 'ko': return RUN.ko; case 'kid': return RUN.kid; case 'heavy': return RUN.heavy; case 'gold': return RUN.gold; case 'coins': return RUN.coins; case 'combo': return RUN.chains; case 'survive': return Math.floor(RUN.t); default: return RUN.bossDead ? 1 : 0; }
+  switch (l.k) {
+    case 'combo': return RUN.chains;
+    case 'survive': return Math.floor(RUN.t);
+    case 'rescue': return RUN.freed;
+    case 'rooftop': return RUN.rooftopLandings;
+    case 'boss': return RUN.bossDead ? 1 : 0;
+    default: return RUN[l.k];
+  }
 }
 function objFrac() {                                   // 关卡总进度 0~1（进度条 / 分波 / 胜利判定都用它）
   const l = RUN.lv; if (!l) return 0;
-  if (l.k === 'boss') return RUN.bossDead ? 1 : !RUN.bossSpawned ? 0.6 * Math.min(1, RUN.ko / l.pre) : 0.6 + 0.399 * (1 - RUN.boss.hp / RUN.bossMax);
-  return Math.min(1, (l.k === 'survive' ? RUN.t : objProgress()) / l.v);
+  if (l.isBoss) {
+    if (!RUN.bossSpawned) return .6 * Math.min(1, RUN.ko / l.pre);
+    if (!RUN.bossDead) return .6 + (l.afterBoss ? .24 : .399) * (1 - RUN.boss.hp / RUN.bossMax);
+    if (l.afterBoss) return 1 - .16 * Math.max(0, 1 - (RUN.freed - RUN.freedBeforeBoss) / l.afterBoss);
+    return 1;
+  }
+  let main = Math.min(1, (l.k === 'survive' ? RUN.t : objProgress()) / l.v);
+  if (l.k === 'rooftop' && !main && RUN.rooftopReached) main = .5;
+  return l.quota ? (main + Math.min(1, RUN.freed / l.quota)) / 2 : main;
 }
 const waveThr = l => l.k === 'boss' ? [0.3, 0.6] : [0.34, 0.68];
 function waveFromFrac() { const f = objFrac(), t = waveThr(RUN.lv); return f >= t[1] ? 2 : f >= t[0] ? 1 : 0; }
@@ -1771,8 +1810,8 @@ function updatePickups(dt) {
     if(Math.abs(c.x)>Street.edge-7 || Street.block(c.x,c.y,7)) Object.assign(c,Street.free(c.x,c.y,7));
     if (!play) { if (c.t > 14) pickups.splice(i, 1); continue; }
     const dx = rabbit.x - c.x, dy = rabbit.y - c.y, d = Math.hypot(dx, dy);
-    if (c.t > 0.35 && d > .001 && d < mr) { const f = (1 - d / mr) * 260 + 150; c.x += dx / d * f * dt; c.y += dy / d * f * dt; if (c.z > 0) c.z = Math.max(0, c.z - 160 * dt); }
-    if(c.t>.3 && d<31*rabbit.size){
+    if (c.t > 0.35 && d > .001 && d < mr && reachesStreet()) { const f = (1 - d / mr) * 260 + 150; c.x += dx / d * f * dt; c.y += dy / d * f * dt; if (c.z > 0) c.z = Math.max(0, c.z - 160 * dt); }
+    if(c.t>.3 && d<31*rabbit.size && reachesStreet()){
       pickups.splice(i,1);collectStreetItem(c);continue;
     }
     if (c.t > 16) pickups.splice(i, 1);
@@ -1791,7 +1830,12 @@ function onKO(p) {
       grantBounty(); RUN.boss=people.find(other=>other!==p && other.type===4 && other.hp>0)||null;
       RUN.bossMax=RUN.boss?.hp0||0;
     }
-    RUN.bossDead = !RUN.boss || RUN.mode!=='endless'; showToast('Boss 被拍飞啦！',NOTICE.boss); shake = 0.9; hitstop = 0.12; confetti(30);
+    RUN.bossDead = !RUN.boss || RUN.mode!=='endless';
+    if (RUN.lv?.afterBoss) {
+      RUN.freedBeforeBoss = RUN.freed;
+      waveBanner('主管倒下了！', '打开兔笼，救出最后 ' + RUN.lv.afterBoss + ' 只小兔', NOTICE.result);
+    } else showToast('Boss 被拍飞啦！',NOTICE.boss);
+    shake = 0.9; hitstop = 0.12; confetti(30);
     highlightMoment('boss');
   }
   else if (state === 'play') { RUN.xp += Math.max(1, p.val); checkLevelUp(); feverAdd(p); }
@@ -1886,7 +1930,7 @@ function useSpecial() {
       if (c > best) { best = c; bx = a.x; by = a.y; }
     }
     const aim=Street.free(bx,by,6);
-    bombs.push({x:rabbit.x,y:rabbit.y,sx:rabbit.x,sy:rabbit.y,tx:aim.x,ty:aim.y,t:0,T:.7}); sfx.fly();
+    bombs.push({x:rabbit.x,y:rabbit.y,sx:rabbit.x,sy:rabbit.y,sz:rabbit.elevation,tx:aim.x,ty:aim.y,t:0,T:.7}); sfx.fly();
   } else if (id === 'shield') {
     SK.shield=4.5;SK.shieldRecovery=RUN.mode==='endless';
     sfx.combo(8);
@@ -1917,11 +1961,11 @@ function tickSpecial(dt) {
   if (SK.dash > 0) {
     SK.dash -= dt;
     for (const p of people) {
-      if ((p.st !== 0 && p.st !== 3) || p.hitCD > 0) continue;
+      if (!reachesStreet() || (p.st !== 0 && p.st !== 3) || p.hitCD > 0) continue;
       const dx = p.x - rabbit.x, dy = p.y - rabbit.y, rr = 34 + 8 * p.sc * (p.type === 4 ? 2 : 1);
       if (dx*dx+dy*dy<rr*rr) knockOut(p,SK.dx*.8+dx/(Math.hypot(dx,dy)||1)*.3,SK.dy*.8+dy/(Math.hypot(dx,dy)||1)*.3,760,false,true);
     }
-    if (Math.random() < 0.7) dust(rabbit.x - SK.dx * 12, rabbit.y - SK.dy * 12, 8, 1);
+    if (Math.random() < 0.7) dust(rabbit.x - SK.dx * 12, rabbit.y - SK.dy * 12, rabbit.elevation+8, 1);
   }
   if (SK.q > 0) {
     const wasOnGround=SK.h===0;
@@ -1929,28 +1973,29 @@ function tickSpecial(dt) {
     const f=clamp((JUMP_DURATION-SK.q-JUMP_WINDUP)/(JUMP_DURATION-JUMP_WINDUP),0,1);
     SK.h=SK.q>0?JUMP_HEIGHT*4*f*(1-f):0;
     if(wasOnGround && SK.h>0){
-      sfx.boing();dust(rabbit.x,rabbit.y,4,6);
-      addPart('ring',rabbit.x,rabbit.y,4,0,0,0,.28,'#fff1ca',62);
+      sfx.boing();dust(rabbit.x,rabbit.y,rabbit.elevation+4,6);
+      addPart('ring',rabbit.x,rabbit.y,rabbit.elevation+4,0,0,0,.28,'#fff1ca',62);
     }
+    if(SK.q<=0 && rabbit.falling)SK.q=.001;
     if (SK.q <= 0) {
       rabbit.springV+=5.6;SK.landing=.26;
-      blast(rabbit.x, rabbit.y, 175 * PERK.hitR, 900, 4);
+      if(reachesStreet())blast(rabbit.x, rabbit.y, 175 * PERK.hitR, 900, 4);
       shake = 0.62; hitstop = Math.max(hitstop, 0.07); sfx.boom();
-      for (let i = 0; i < 3; i++) addPart('ring', rabbit.x, rabbit.y, 6, 0, 0, 0, 0.45 + i * 0.1, '#ffd23f', 70 + i * 40);
-      for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; addPart('dust', rabbit.x + Math.cos(a) * 30, rabbit.y + Math.sin(a) * 30, 6, Math.cos(a) * 200, Math.sin(a) * 200, 30, 0.6, '#e9e2cf', 14); }
+      for (let i = 0; i < 3; i++) addPart('ring', rabbit.x, rabbit.y, rabbit.elevation+6, 0, 0, 0, 0.45 + i * 0.1, '#ffd23f', 70 + i * 40);
+      for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; addPart('dust', rabbit.x + Math.cos(a) * 30, rabbit.y + Math.sin(a) * 30, rabbit.elevation+6, Math.cos(a) * 200, Math.sin(a) * 200, 30, 0.6, '#e9e2cf', 14); }
     }
   }
   if (SK.shield > 0) {
     SK.shield -= dt;
     for (const p of people) {
-      if (p.st !== 0 && p.st !== 3) continue;
+      if (!reachesStreet() || (p.st !== 0 && p.st !== 3)) continue;
       const dx = p.x - rabbit.x, dy = p.y - rabbit.y, rr = 52 + 8 * p.sc;
       if (dx*dx+dy*dy<rr*rr) { const d=Math.hypot(dx,dy)||1; if(p.hitCD>0) continue; if(p.type!==4) p.hp=1; knockOut(p,dx/d,dy/d,520,false,true); }
     }
   }
   for (let i = bombs.length - 1; i >= 0; i--) {
     const b = bombs[i]; b.t += dt; const f = Math.min(1, b.t / b.T);
-    b.x = b.sx + (b.tx - b.sx) * f; b.y = b.sy + (b.ty - b.sy) * f; b.z = 24 + Math.sin(f * Math.PI) * 130;
+    b.x = b.sx + (b.tx - b.sx) * f; b.y = b.sy + (b.ty - b.sy) * f; b.z = 24 + (b.sz||0)*(1-f) + Math.sin(f * Math.PI) * 130;
     if (f >= 1) {
       bombs.splice(i, 1); blast(b.tx, b.ty, 125 * PERK.hitR, 820, 3);
       shake = 0.6; hitstop = Math.max(hitstop, 0.06); sfx.boom();
@@ -1970,7 +2015,7 @@ function spawnBoss() {
   waveBanner('Boss 登场！',MAPS[RUN.map].boss,NOTICE.boss);
 }
 
-function vulnerable(){return state==='play' && SK.shield<=0 && SK.dash<=0 && SK.q<=0 && RUN.grace<=0 && (ROLL.t<=0 || ROLL.blocked);}
+function vulnerable(){return state==='play' && reachesStreet() && SK.shield<=0 && SK.dash<=0 && SK.q<=0 && RUN.grace<=0 && (ROLL.t<=0 || ROLL.blocked);}
 function interruptCombo(){combo=0; comboT=0; rabbit.hurt=.45; shake=Math.max(shake,.22);}
 function shoveFrom(x,y,distance){
   const dx=rabbit.x-x,dy=rabbit.y-y,d=Math.hypot(dx,dy);
@@ -1982,8 +2027,13 @@ function updateThreat(p,dt,distance){
   if(p.type!==5 && p.type!==4 && !ranged)return false;
   const boss=p.type===4;
   p.skillT-=dt;
-  if(!p.attack && p.skillT<=0 && distance<(ranged?318:boss?300:270) && !Street.firstWall(p,rabbit,4)){
-    const kind=ranged?(p.type===7?'net':'foam'):boss?['pan','sound','rush','snow'][RUN.map]:'rush';
+  if(!p.attack && p.skillT<=0 && reachesStreet() && distance<(ranged?318:boss?300:270) && !Street.firstWall(p,rabbit,4)){
+    let kind='rush';
+    if(ranged)kind=p.type===7?'net':'foam';
+    else if(boss){
+      if(RUN.map===4)kind=p.hp<=p.hp0*.5 && p.lastShot==='net'?'foam':'net';
+      else kind=['pan','sound','rush','snow'][RUN.map];
+    }
     const dx=(rabbit.x-p.x)/(distance||1),dy=(rabbit.y-p.y)/(distance||1);
     const dir=Math.atan2(dx,dy); p.facing=dir;
     p.attack={kind,t:0,wind:kind==='rush'?1:kind==='net'?.95:kind==='foam'?.8:.95,x:p.x,y:p.y,tx:rabbit.x,ty:rabbit.y,ux:Math.sin(dir),uy:Math.cos(dir),hit:false};
@@ -1994,9 +2044,10 @@ function updateThreat(p,dt,distance){
   const last=a.t; a.t+=dt;
   if(a.t<=a.wind) return true;
   const active=a.t-a.wind;
-  if(ranged){
-    throwStreetShot(p,a);
-    p.followThrough=.34;p.attack=null;p.skillT=p.type===7?6.4:5.8;p.pathT=0;return true;
+  if(a.kind==='net' || a.kind==='foam'){
+    throwStreetShot(p,a,boss && a.kind==='foam');
+    p.lastShot=a.kind;
+    p.followThrough=.34;p.attack=null;p.skillT=boss?(p.hp<=p.hp0*.5?4.8:6.8):p.type===7?6.4:5.8;p.pathT=0;return true;
   }
   if(a.kind==='rush'){
     const speed=boss?445:465, wall=Street.move(p,a.ux*speed*dt,a.uy*speed*dt,13*p.sc);
@@ -2066,7 +2117,11 @@ function startWave(i) {
   RUN.wave = i;
   if (i > 0) { RUN.lull = 2.4; RUN.grace = 2.4; repelGrabbers(); sfx.levelup(); shake = Math.max(shake, 0.3); }
   let ev = '';
-  if(i>0 && !boss) ev=l?MAPS[l.map].ev[i-1]:(i===1?'drop':['charge','armor','cordon'][(i-2)%3]);
+  if(i===0 && l) {
+    const title = chapterNumber(l.map) + '-' + (l.idx + 1) + ' ' + l.n;
+    waveBanner(title, l.cue || objText(l), NOTICE.combo);
+  }
+  if(i>0 && !boss) ev=l?(l.events || MAPS[l.map].ev)[i-1]:(i===1?'drop':['charge','armor','cordon'][(i-2)%3]);
   if(ev==='cordon')showToast('路障正在合拢',NOTICE.danger);
   if (ev) startEvent(ev);
 }
@@ -2117,6 +2172,10 @@ function gameTick(dt,realDt=dt) {
   if (RUN.wave < 0) startWave(0);
   const l = RUN.lv; if (!l) { tickWave(dt); return; }
   if (RUN.done) return;
+  if (l.k==='rooftop' && !RUN.rooftopReached && rabbit.visitedRoof) {
+    RUN.rooftopReached=true;
+    waveBanner('到天台了！', '继续向开放的边缘移动，跃下落地', NOTICE.power);
+  }
   tickWave(dt);
   if (objFrac() >= 1) { winRun(); return; }
   if (l.k !== 'survive' && RUN.t >= l.t) failRun('时间到！');
@@ -2246,6 +2305,7 @@ const LIT_FS = `#version 300 es
 precision highp float;
 in vec3 vLocal; in vec3 vN; in vec3 vW; in vec4 vCol; in vec2 vUV; flat in vec3 vP;
 uniform vec3 uEye, uL, uSun, uSky, uGnd, uFogCol; uniform vec2 uFog; uniform sampler2D uTex,uSigns; uniform float uGlow;
+uniform int uDistrict;
 uniform sampler2D uRabbitFur; uniform vec4 uBib,uMark,uFacePose; uniform int uCoat;
 uniform vec3 uBlush,uInnerEar; uniform vec3 uOutline[6]; uniform vec4 uCutBounds;
 out vec4 o;
@@ -2294,9 +2354,21 @@ void main(){
   if(vP.z>=10.0){
     float id=floor(vP.z-10.+.1);
     vec2 tile=vec2(mod(id,4.),floor(id/4.));
-    base=texture(uSigns,(tile+mix(vec2(.012),vec2(.988),vec2(vUV.x,1.-vUV.y)))/4.).rgb;
-    glow=.18+uGlow*.62;
+    base=texture(uSigns,(tile+mix(vec2(.012),vec2(.988),vec2(vUV.x,1.-vUV.y)))/vec2(4.,8.)).rgb;
+    glow=id<20.?(.18+uGlow*.52):uGlow*.22;
   }else if (mod(max(0.,vP.z),2.) > 0.5 && abs(N.y) < 0.5) { vec3 tx = texture(uTex, vUV).rgb; base *= tx; glow = uGlow * smoothstep(0.55, 0.85, max(tx.r, max(tx.g, tx.b))); }
+  if(vP.z==6. && N.y>.52){
+    vec2 p=vW.xz;
+    float aa=clamp(max(fwidth(p.x),fwidth(p.y)),.35,5.);
+    if(uDistrict==0 || uDistrict==2){
+      float course=abs(fract(p.x/8.+.5)-.5)*8.;
+      float end=abs(fract((p.y+mod(floor(p.x/8.),2.)*6.)/14.+.5)-.5)*14.;
+      base*=1.-(.095*(1.-smoothstep(.3,.7+aa,course))+.055*(1.-smoothstep(.3,.65+aa,end)))/(1.+aa*.4);
+    }else if(uDistrict!=3){
+      float rib=abs(fract(p.y/17.+.5)-.5)*17.;
+      base*=1.-.11*(1.-smoothstep(.45,1.1+aa,rib))/(1.+aa*.28);
+    }
+  }
   float ndl = max(dot(N,uL),0.0);
   vec3 hemi = mix(uGnd, uSky, N.y*0.5+0.5);
   vec3 V = normalize(uEye - vW); vec3 Hh = normalize(uL + V);
@@ -2346,7 +2418,7 @@ void main(){
 }`;
 const GRD_FS = `#version 300 es
 precision highp float;
-in vec2 vP; uniform vec3 uEye, uFogCol, uRoad, uWalk, uWalk2, uCurb, uLineC, uLineW; uniform vec2 uFog; uniform int uStyle; uniform bool uStudio; uniform float uTime; out vec4 o;
+in vec2 vP; uniform vec3 uEye, uFogCol, uRoad, uWalk, uWalk2, uCurb, uLineC, uLineW; uniform vec2 uFog; uniform int uStyle; uniform bool uStudio; uniform float uTime, uStreetPhase; out vec4 o;
 `+BEAM_SPILL+`
 float line(float d, float hw){ float aa = fwidth(d)*0.9 + 0.0005; return 1.0 - smoothstep(hw-aa, hw+aa, abs(d)); }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
@@ -2369,6 +2441,16 @@ vec3 boardwalk(vec2 p,float aa){
   vec3 wood=uRoad*(.94+grain+.07*hash(vec2(plank,floor((p.y+stagger)/152.))));
   return wood*(1.-.19*plankSeam(p.x,25.,aa)-.11*plankSeam(p.y+stagger,152.,aa));
 }
+float quayStencil(vec2 q,float aa){
+  float ring=abs(length(q-vec2(0.,10.))-3.7);
+  float stem=length(vec2(q.x,q.y-clamp(q.y,-10.,6.)));
+  float crossbar=length(vec2(q.x-clamp(q.x,-5.,5.),q.y-3.));
+  vec2 arm=vec2(abs(q.x),q.y+10.);
+  vec2 tip=arm-vec2(10.,5.);
+  float curve=length(arm-vec2(10.,5.)*clamp(dot(arm,vec2(10.,5.))/125.,0.,1.));
+  float fluke=length(tip-vec2(0.,4.)*clamp(tip.y*.25,0.,1.));
+  return 1.-smoothstep(1.,1.7+aa,min(min(ring,stem),min(crossbar,min(curve,fluke))));
+}
 void main(){
   vec2 p=vP;
   if(uStudio){
@@ -2379,7 +2461,7 @@ void main(){
     floorCol+=.022*(1.-smoothstep(0.,2.,abs(radius-81.)));
     o=vec4(floorCol,1.);return;
   }
-  float phase=float(uStyle)*.82;
+  float phase=uStreetPhase;
   float center=52.*sin(p.y*.004+phase)+19.*sin(p.y*.009-phase);
   float RW=${Street.roadHalf.toFixed(1)}+25.*cos(p.y*.0055+phase)+11.*sin(p.y*.012-phase);
   float ax=abs(p.x-center), worldX=abs(p.x);
@@ -2388,6 +2470,11 @@ void main(){
   float aa=clamp(max(fwidth(p.x),fwidth(p.y)),.35,5.);
   float grain=terrainNoise(p/64.);
   vec3 asphalt=uRoad*(.971+.048*grain);
+  if(uStyle==4){
+    // Long concrete pours run continuously across the loading streets.
+    float seam=max(plankSeam(p.x,116.,aa),plankSeam(p.y+mod(floor(p.x/116.),2.)*55.,158.,aa));
+    asphalt*=1.-.07*seam;
+  }
   vec3 col=asphalt;
   float crossOffset=sin(p.x*.006+phase)*20.+p.x*.035;
   float cy=abs(mod(p.y-crossOffset+YP*.5,YP)-YP*.5);
@@ -2405,6 +2492,18 @@ void main(){
         col=mix(col,vec3(.96,1.0,.98),foam);
       } else if (worldX>WORLD_EDGE-28.) col=mix(col,uWalk*.85,smoothstep(WORLD_EDGE-28.,WORLD_EDGE,worldX)*.6);
       if (e < 10.0) col = mix(col, uCurb, 0.9);
+    } else if(uStyle==4){
+      col=uWalk*(.97+.05*grain);
+      float joints=max(plankSeam(p.x,62.,aa),plankSeam(p.y,84.,aa));
+      col*=1.-.09*joints;
+      if(e<9.)col=mix(col,uCurb,.70);
+      if(worldX>WORLD_EDGE){
+        float ripple=sin(p.y*.070+p.x*.011+uTime*.7)*.5+.5;
+        col=uWalk2*(.92+.10*ripple+.05*grain);
+      }else if(worldX>WORLD_EDGE-19.){
+        float blocks=step(21.,mod(p.y+p.x,42.));
+        col=mix(uCurb,uWalk*.70,.30+.50*blocks);
+      }
     } else if (uStyle == 3) {                                  // 雪地
       col = mix(uWalk,uWalk2,smoothstep(75.,160.,e))*(.975+.04*grain);
       col += vec3(0.16) * step(0.985, hash(floor(p / 3.0) + 7.0)) * (0.6 + 0.4 * sin(uTime * 3.0 + p.x));
@@ -2473,7 +2572,19 @@ void main(){
     float ice=pow(.5+.5*sin(p.x*.008+p.y*.003+sin(p.y*.014)*.6),6.0);
     col=mix(col,vec3(.92,.96,1.0),ice*.26*(1.-smoothstep(-12.,1.,min(mainDist,networkDist))));
   }
-  if(uStyle!=2 && worldX>WORLD_EDGE-26. && worldX<WORLD_EDGE-2.) col=mix(uWalk,uCurb,.6+line(worldX-(WORLD_EDGE-13.),2.0)*.4);
+  if(uStyle==4 && ax<RW && !crossRoad){
+    float shoulder=RW-ax;
+    float bay=mod(p.y+28.,160.)-80.;
+    if(shoulder<41.){
+      float ticks=line(shoulder-20.,1.)*step(abs(bay),51.);
+      float endLine=line(abs(bay)-51.,1.)*step(abs(shoulder-27.),7.);
+      col=mix(col,uLineC,max(ticks,endLine)*.55);
+    }
+    vec2 mark=vec2(shoulder-57.,bay);
+    bool receivingSide=(p.x>center)==(mod(floor((p.y+28.)/160.),2.)>.5);
+    if(receivingSide && abs(mark.x)<15. && abs(mark.y)<17.)col=mix(col,uLineW,quayStencil(mark,aa)*.48);
+  }
+  if(uStyle!=2 && uStyle!=4 && worldX>WORLD_EDGE-26. && worldX<WORLD_EDGE-2.) col=mix(uWalk,uCurb,.6+line(worldX-(WORLD_EDGE-13.),2.0)*.4);
   vec3 surface=vec3(p.x,0.,-p.y);
   col+=beamSpill(surface,vec3(0.,1.,0.));
   float d=length(uEye-surface);
@@ -2738,6 +2849,13 @@ const TEXS = [
     g.fillStyle = '#f2f2f2'; g.fillRect(24, 20, 80, 82); g.fillStyle = '#ffd98a'; g.fillRect(30, 26, 68, 70);
     g.fillStyle = '#e8a64a'; g.fillRect(30, 60, 68, 36);
     g.fillStyle = '#f2f2f2'; g.fillRect(62, 26, 4, 70); g.fillRect(30, 59, 68, 3); g.fillStyle = '#fff'; g.fillRect(20, 98, 88, 8);
+  }),
+  mkTex(g => {
+    g.fillStyle='#e2e6e2';g.fillRect(0,0,128,128);
+    g.fillStyle='#bccac7';for(let x=0;x<128;x+=16)g.fillRect(x,0,2,128);
+    g.fillStyle='#647f85';g.fillRect(0,28,128,33);
+    g.fillStyle='#9abfc0';g.fillRect(0,31,128,11);
+    g.fillStyle='#e0e3d8';for(let x=0;x<128;x+=32)g.fillRect(x,28,3,33);
   })
 ];
 const shopSigns=mkTex(g=>{
@@ -2745,7 +2863,8 @@ const shopSigns=mkTex(g=>{
     ['晨光面包','#a2483c'],['花房','#457b60'],['邮局','#336678'],['唱片店','#83654b'],
     ['电玩屋','#883e89'],['深夜面馆','#a84859'],['黑胶','#5541a1'],['星灯社','#287891'],
     ['海盐冰室','#43888e'],['冲浪社','#bd724d'],['海风旅舍','#537c94'],['椰子铺','#577d57'],
-    ['热可可','#8b5353'],['雪松旅店','#426961'],['滑雪屋','#536d94'],['松果烘焙','#886344']
+    ['热可可','#8b5353'],['雪松旅店','#426961'],['滑雪屋','#536d94'],['松果烘焙','#886344'],
+    ['食品研究所','#365e66'],['一号冷库','#557a79'],['原料储仓','#656e67'],['归巢码头','#98654d']
   ];
   signs.forEach(([name,color],i)=>{
     g.save();g.translate((i%4)*256,Math.floor(i/4)*64);
@@ -2758,7 +2877,8 @@ const shopSigns=mkTex(g=>{
     g.fillStyle='#fff4d5';g.font='bold 39px "PingFang SC",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(name,128,34,190);
     g.restore();
   });
-},1024,256);
+  paintDistrictWindows(g);
+},1024,512);
 const rabbitFur=gl.createTexture(),paintImage=new Image();
 gl.bindTexture(gl.TEXTURE_2D,rabbitFur);
 gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([128,128,128,255]));
@@ -2869,7 +2989,7 @@ function updateCamera() {
   const pitch=home?24*Math.PI/180:L(CAM.pitch-(rescueShot?.13:.35)*close,15*Math.PI/180);
   let dist=home?Math.max(267,254/asp):L(CAM.dist*combatZoom*(1-.46*close),280+165*compactPreview);
   const ahead=home?4:L(CAM.ahead*(1-close),0),fx=home?1:L(.986,1);
-  let ty0=home?58:L(24+52*close+SK.h*(.19+.45*close),10);
+  let ty0=home?58:L(24+52*close+rabbit.elevation+SK.h*(.19+.45*close),10);
   const fovy=home?.82:clamp(2*Math.atan(Math.tan(CAM.hfov/2)/asp),.7,1.35);
   mperspective(PRJ, fovy, asp, 20, 9000);
   if(PREV_SKIN && stageHeight>0){
@@ -2898,7 +3018,7 @@ function P(x, y, z) {                                                      // si
   const iw = 1 / Math.max(0.001, cw);
   return { x: (cx * iw * .5 + .5) * w, y: (1 - (cyy * iw * .5 + .5)) * h, s: (h / 2) * PRJ[5] * iw };
 }
-/* ========== 3D 场景：天空 / 地面 / 建筑 / 路边装饰（4 套地图主题）+ 渲染总流程 ========== */
+/* ========== 3D 场景：天空 / 地面 / 建筑 / 路边装饰 + 渲染总流程 ========== */
 const _rgbCache = {};
 function rgb(hex) {
   if (_rgbCache[hex]) return _rgbCache[hex];
@@ -2916,21 +3036,34 @@ gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 
 
 /* ---------- 地图主题 ---------- */
 const THEMES = [
-  { name: 'city', sky:c3('#79b4e2'),fog:c3('#e1e8df'),sun:[1,.94,.81],hSky:[.82,.89,.98],hGnd:[.68,.65,.58], fogD:[900,2900],shadow:[.11,.16,.25,.24],
+  { name: 'city', sky:c3('#86b5cf'),fog:c3('#f0e4d0'),sun:[1,.95,.83],hSky:[.87,.91,.94],hGnd:[.72,.67,.60], fogD:[900,2900],shadow:[.11,.16,.25,.24],
     road:[.38,.43,.45],walk:[.70,.73,.70],walk2:[.60,.64,.62],curb:[.79,.81,.75],lineC:[.78,.70,.47],lineW:[.78,.81,.76],style:0,tex:0,glow:0,tile:[34,40],
-    kind: 'tower', bld: ['#e4826e','#64aeb3','#e8ba5e','#7cad87','#c894b3','#729cc0','#e8a478','#9cb884'], roof: '#8d95a3' },
+    kind:'tower',bld:['#ceaa93','#e3c09b','#b4c8b5','#95b6aa','#e3cda7','#d1a99d','#a1bdc4','#d9c7ac'],roof:'#a77f66',
+    trim:'#f0ddbb',glass:'#507b75',edging:'#b9ab94',soil:'#697154' },
   { name: 'neon', sky: c3('#0a0524'), fog: c3('#2a1450'), sun: [.62, .56, 1], hSky: [.46, .38, .78], hGnd: [.26, .20, .40], fogD: [700, 2800], shadow: [0, 0, .08, .42],
     road:[.085,.10,.16],walk:[.21,.23,.31],walk2:[.16,.18,.24],curb:[.37,.38,.46],lineC:[.65,.38,.57],lineW:[.38,.63,.72],style:1,tex:1,glow:.72,tile:[34,40],
-    kind:'tower',bld:['#546783','#aa6889','#528e92','#796b9c','#677e98','#ac796a'],roof:'#3e4257' },
+    kind:'tower',bld:['#59617d','#706079','#526978','#67637b','#75697b','#5d6e82','#816b75','#566782'],roof:'#48485b',
+    trim:'#ab9cb0',glass:'#364861',edging:'#67647f',soil:'#58526b' },
   { name: 'beach', sky: c3('#3fb3ff'), fog: c3('#dbf1fb'), sun: [1, .95, .8], hSky: [.86, .93, 1], hGnd: [.82, .72, .54], fogD: [1200, 3800], shadow: [.25, .18, .1, .28],
     road:[.72,.56,.37],walk:[.92,.81,.61],walk2:[.26,.64,.73],curb:[.83,.70,.51],lineC:[.9,.85,.70],lineW:[.90,.85,.72],style:2,tex:2,glow:0,tile:[60,52],
-    kind:'hut',bld:['#dfa36b','#56b6af','#efc65c','#e98e83','#80b783','#72adc9','#c889aa','#f1b58c'],roof:'#b7826e' },
+    kind:'hut',bld:['#d4b999','#c8bd9d','#a2c7b8','#9dbbb6','#d0a695','#b8c9ba','#d8bd99','#94b8bd'],roof:'#9b7e6a',
+    trim:'#f7ead0',glass:'#648a91',edging:'#d1b58b',soil:'#b29966' },
   { name: 'snow', sky: c3('#7d93b8'), fog: c3('#e6eef7'), sun: [.95, .97, 1], hSky: [.84, .90, 1], hGnd: [.66, .70, .82], fogD: [900, 3200], shadow: [.18, .22, .4, .26],
     road: [.80, .85, .93], walk: [.96, .98, 1], walk2: [.72, .78, .88], curb: [.78, .84, .94], lineC: [.62, .74, .92], lineW: [.70, .80, .95], style: 3, tex: 3, glow: 0, tile: [66, 56],
-    kind: 'cabin', bld: ['#bc7e72', '#829da8', '#a7b59a', '#c69e7c', '#ab90a5'], roof: '#f4f8ff' }
+    kind:'cabin',bld:['#ac8872','#8c9d99','#a99b87','#b49379','#93a3a7','#a89181','#b39b81','#899c99'],roof:'#e3e9ea',
+    trim:'#e5ebeb',glass:'#92765d',edging:'#cfdae3',soil:'#91a5a9' },
+  { name:'harbor',sky:c3('#8fb5c4'),fog:c3('#eed2b6'),sun:[1,.92,.78],hSky:[.85,.90,.94],hGnd:[.72,.68,.60],fogD:[850,3240],shadow:[.14,.22,.24,.24],
+    road:c3('#939b99'),walk:c3('#bdc0af'),walk2:c3('#4f8990'),curb:c3('#b79c69'),lineC:c3('#c6b585'),lineW:c3('#c8ccc0'),style:4,tex:4,glow:0,tile:[76,52],
+    kind:'harbor',bld:['#c8cfbe','#acc3bb','#cbd0c5','#87aaa5','#b3c7bd','#c8baa2','#b3bbb2','#8ba7a4'],roof:'#748e8c',
+    trim:'#dedccc',glass:'#577b83',edging:'#b1b4a4',soil:'#827e67' }
 ];
 let THEME = THEMES[0], TM = 0;
-function setTheme(m) { if(TM!==m){damagedLots.clear();propRow=null;streetProps.clear();treeBeds.clear();propDamage.clear();} Street.setMap(m); TM = m; THEME = THEMES[m]; texWin = TEXS[THEME.tex]; }
+function setTheme(m,variant=0) {
+  if(TM!==m || Street.variant!==variant){
+    damagedLots.clear();lotMeshes.clear();propRow=null;streetProps.clear();treeBeds.clear();propDamage.clear();
+  }
+  Street.setMap(m,variant);TM=m;THEME=THEMES[m];texWin=TEXS[THEME.tex];
+}
 const BLD_COL = m => THEMES[m]._b || (THEMES[m]._b = THEMES[m].bld.map(rgb));
 const LEAF=['#86a77a','#71966f','#608666'].map(rgb),TRUNK=rgb('#806a52'),POLE=rgb('#7b8296'),LAMP=rgb('#fff1b0');
 const NEONS = ['#ff3de0', '#2ef2ff', '#ffe84a', '#a06bff', '#ff6a5d'].map(rgb);
@@ -2944,6 +3077,7 @@ function pitchedRoof(x, y, z, width, depth, rise, color) {
   for(const side of [-1,1]){
     pushBox(BB.box,x+side*span/2,y+rise/2,z,length,5,depth+10,color,false);
     const base=(BB.box.n-1)*STRIDE, angle=-side*slope, data=BB.box.data;
+    data[base+23]=4;
     data[base]=Math.cos(angle)*length; data[base+1]=Math.sin(angle)*length;
     data[base+4]=-Math.sin(angle)*5; data[base+5]=Math.cos(angle)*5;
   }
@@ -2951,12 +3085,12 @@ function pitchedRoof(x, y, z, width, depth, rise, color) {
 }
 // Shared low storefronts give the pavements solid edges. Above them each lot has its own silhouette.
 function buildStreetLot(b,detailed){
-  const colors=BLD_COL(TM),trim=rgb(['#fff0ce','#b5a2ca','#fff0cd','#edf5ff'][TM]);
-  const glass=rgb(['#487d87','#343356','#438e9f','#876d5a'][TM]);
+  if(TM===4){buildHarborLot(b,detailed);return;}
+  const colors=BLD_COL(TM),trim=rgb(THEME.trim),glass=rgb(THEME.glass);
   const side=b.side,totalWidth=b.x1-b.x0,wing=b.wing,w=totalWidth-wing,d=b.y1-b.y0;
   const lotX=(b.x0+b.x1)/2,x=lotX-side*wing/2,z=-(b.y0+b.y1)/2;
   const wall=colors[b.paint%colors.length], accent=colors[(b.paint+2+Math.floor(b.accent*2))%colors.length];
-  const roof=TM===3?trim:mixC(accent,rgb('#514555'),.21), base=TM===3?rgb('#817566'):mixC(wall,trim,.30);
+  const roof=rgb(THEME.roof), base=TM===3?rgb('#817566'):mixC(wall,trim,.30);
   const front=z+d/2, street=x-side*w/2;
   const box=(cx,y,cz,ww,h,dd,c)=>pushBox(BB.box,cx,y,cz,ww,h,dd,c,false);
   const body=(cx,y,cz,ww,h,dd,c)=>pushBox(BB.bld,cx,y,cz,ww,h,dd,c,false);
@@ -2979,7 +3113,7 @@ function buildStreetLot(b,detailed){
         pitchedRoof(xx,hh+1,zz,ww,depth,rise,TM===3?trim:roof);
         box(xx+ww*.22,hh+rise*.76,zz-depth*.24,7,15,8,base);
       }else{
-        box(xx,hh+3,zz,ww-5,3,depth-5,roof);
+        box(xx,hh+3,zz,ww-5,3,depth-5,roof);markRoofFinish();
         box(xx-side*ww*.12,hh+8,zz-depth*.18,ww*.46,9,depth*.28,trim);
       }
       for(const h of [18,hh-12]){
@@ -3002,11 +3136,11 @@ function buildStreetLot(b,detailed){
     BB.box.data[(BB.box.n-1)*STRIDE+23]=sign;
     // Display windows wrap onto the face seen when following the main street.
     for(const offset of [-.28,0,.28]){
-      box(street-side*.7,16,z+d*offset,2,19,d*.19,glass);
+      facadePanel(street-side*.7,16,z+d*offset,2,21,d*.22,20+2*TM+Number(offset===0));
       box(street-side*3,26,z+d*offset,7,3,d*.21,trim);
     }
-    box(x-w*.20,15,front+1,w*.38,21,3,glass);
-    box(x+w*.24,14,front+1,w*.16,25,3,glass);
+    facadePanel(x-w*.20,15,front+1,w*.38,21,3,20+2*TM);
+    facadePanel(x+w*.24,14,front+1,w*.19,25,3,21+2*TM);
     if(b.kind===0 || b.kind===2 || b.kind===4){
       for(let i=0;i<7;i++){
         const zz=z+(i-3)*d*.105, color=i%2?trim:accent;
@@ -3015,7 +3149,9 @@ function buildStreetLot(b,detailed){
       }
     }
   }
-  if(b.kind===0){ // Round corner tearoom / rotunda with ribbon glazing and a lantern.
+  if(TM===0 && (b.kind===1 || b.kind===4)){
+    shophouseUpper(b,x,plinth,z,w,d,wall,trim,roof,detailed);
+  }else if(b.kind===0){ // Round corner tearoom / rotunda with ribbon glazing and a lantern.
     const upper=42+26*b.scale, radius=Math.min(w*.96,d*.90),zz=z+d*.05;
     drum(x,plinth+upper/2,zz,radius,upper,radius,wall);
     drum(x,plinth+upper*.57,zz,radius+1,upper*.28,radius+1,glass);
@@ -3071,14 +3207,14 @@ function buildStreetLot(b,detailed){
     }
   }else{ // Clock shop with a raised arched parapet and a projecting dial.
     const rise=w*.28;
-    box(x,plinth+3,z,w-9,5,d-8,roof);
+    box(x,plinth+3,z,w-9,5,d-8,roof);markRoofFinish();
     vault(x,plinth+rise/2,front-8,w*.65,rise,18,accent);
     vault(x,plinth+rise*.44,front+2,w*.48,rise*.75,4,trim);
     box(x,plinth+rise*.39,front+5,3,rise*.37,3,glass);
     box(x+w*.034,plinth+rise*.32,front+5,w*.09,3,3,glass);
     for(let i=-1;i<=1;i++)box(x+i*w*.29,plinth*.63,front+1,w*.13,19,3,glass);
   }
-  if(detailed && (b.kind===1 || b.kind===4 || b.kind===5)){
+  if(detailed && TM!==0 && (b.kind===1 || b.kind===4 || b.kind===5)){
     const xx=street+side*w*.16,zz=z-d*.28,ww=w*.31,dd=d*.38;
     const h=b.kind===5?plinth+10:plinth+15;
     body(xx,h/2,zz,ww,h,dd,accent);
@@ -3086,10 +3222,21 @@ function buildStreetLot(b,detailed){
     box(street-side,17,zz,3,22,dd*.65,glass);
     box(street-side*4.5,29,zz,10,3,dd*.81,trim);
   }
+  if(detailed && TM===3){
+    const timber=rgb('#785f51');
+    for(const offset of [-.45,-.15,.15,.45])box(street-side*.8,plinth*.50,z+d*offset,3,plinth-3,3.2,timber);
+    box(street-side*2,plinth-7,z,5,3,d,timber);
+  }
   if(TM===3 && detailed && b.kind!==1){
     const xx=x+side*w*.25;
     box(xx,plinth+12,z-d*.29,11,22,12,rgb('#8c6259'));
     box(xx,plinth+23,z-d*.29,15,4,16,trim);
+  }
+  if(TM===2 && detailed && (b.kind===1 || b.kind===5)){
+    const timber=rgb('#b59778');
+    box(street-side*5,33,z,17,4,d*.91,timber);
+    for(const offset of [-.43,-.15,.15,.43])box(street-side*12,16,z+d*offset,2.7,32,3,trim);
+    box(street-side*12,12,z,2.5,2.5,d*.87,trim);
   }
   if(TM===2 && b.kind===0){
     const radius=Math.min(w*.96,d*.90),upper=42+26*b.scale;
@@ -3097,8 +3244,9 @@ function buildStreetLot(b,detailed){
   }
   if(TM===1 && detailed){
     const neon=NEONS[(b.paint+b.kind)%NEONS.length];
-    box(street-side*5,plinth+2,z,4,3,d,neon);emis(BB.box,.9);
-    box(street-side*8,plinth*.82,z+d*.40,12,25,9,neon);emis(BB.box,.85);
+    box(street-side*5,plinth+2,z,4,2.2,d,neon);emis(BB.box,.54);
+    box(street-side*8,plinth*.82,z+d*.40,12,25,9,glass);
+    facadePanel(street-side*8,plinth*.82,z+d*.40+4.8,12,23,1,4+(b.paint+b.kind)%4);
   }
 }
 const buildingBatches=[BB.bld,BB.box,BB.drum,BB.vault],lotMeshes=new Map();
@@ -3106,7 +3254,8 @@ let firstCachedRow=null,cachedMap=null;
 function bakeLot(b,detailed){
   const starts=buildingBatches.map(batch=>batch.n),parts=[];
   const boundsMin=[Infinity,Infinity,Infinity],boundsMax=[-Infinity,-Infinity,-Infinity];
-  buildStreetLot(b,detailed);
+  if(b.terrace)buildTerraceLot(b,detailed);
+  else buildStreetLot(b,detailed);
   if(detailed && !b.facades){
     b.facades=[];
     const data=BB.bld.data;
@@ -3172,7 +3321,9 @@ function appendLot(lot){
 function buildSkyline(j,sd){
   const T=THEME,cols=BLD_COL(TM),kind=T.kind,cz=-(j*BCELL+BCELL/2);
   const hv = hashN(j, sd * 3.1), hv2 = hashN(j * 1.7, sd), hv3 = hashN(j, sd + 4), col = cols[Math.floor(hashN(j, sd + 9) * cols.length)];
-  if (kind === 'tower') {
+  if(kind==='harbor'){
+    buildHarborSkyline(j,sd,cz,hv,hv2);
+  }else if (kind === 'tower') {
     const wd = 170 + hv * 150, ht = 260 + hv2 * 380, cx=sd*(ROADB+wd/2+hv3*120);
     const form=Math.floor(hv3*3),mass=form===1?BB.drum:BB.bld;
     const stem=ht*(form===2?.67:.86);
@@ -3224,6 +3375,7 @@ function addBuildings(){
   return false;
 }
 function addDecor() {
+  if(TM===4)return;
   const first=Math.floor((camY-300)/Street.period),last=Math.floor((camY+1080)/Street.period);
   for(let row=first;row<=last;row++){
     if((row+TM)%3!==0)continue;
@@ -3252,7 +3404,7 @@ function addDecor() {
 const propMatrix=new Float32Array(16);
 function drawStreetProps(){
   const cream=rgb('#fff0ce'), dark=rgb('#37454c'), wood=rgb('#92674e'), glass=rgb('#9ac7c7');
-  const edging=rgb(['#c3bb9f','#67647f','#d1b58b','#cfdae3'][TM]),soil=rgb(['#6a7452','#58526b','#b29966','#91a5a9'][TM]);
+  const edging=rgb(THEME.edging),soil=rgb(THEME.soil);
   for(const bed of treeBeds.values()){
     if(Math.abs(bed.x-camX)>500 || bed.y<camY-430 || bed.y>camY+1080)continue;
     if(!visibleWithShadow(bed.x,1,-bed.y,17,2,20))continue;
@@ -3300,12 +3452,18 @@ function drawStreetProps(){
         ball(3,h*.83,1,22,19,19,paint);ball(-5,h*.96,-1,14,12,15,top);
         if(p.kind==='cherry')for(let i=0;i<4;i++)ball(-12+i*8,h*.72+(i%2)*8,14,5,4,4,top);
       }
+    }else if(def.shape==='pallet' || def.shape==='trolley'){
+      drawHarborFreight(def.shape,box,ball,rod,paint);
     }else if(def.shape==='car'){
-      const van=p.kind==='delivery' || p.kind==='snowvan';
+      const van=p.kind==='delivery' || p.kind==='snowvan' || p.kind==='reefer';
       ball(0,13,0,w,10,d,paint);
       box(0,15,0,w*1.84,10,d*1.62,paint);
       ball(0,23,-3,w*.82,van?14:10,d*.60,glass);
       if(van) box(0,25,-d*.30,w*1.62,18,d*.82,paint);
+      if(p.kind==='reefer'){
+        box(0,27,-d*.32,w*1.69,17,d*.89,cream);
+        box(0,38,-d*.08,w*1.03,5,d*.24,paint);
+      }
       ball(0,van?36:31,-4,w*.78,3,d*.54,van?cream:paint);
       if(p.kind==='taxi') box(0,35,-3,15,5,8,cream);
       if(p.kind==='buggy') rod(-w*.82,26,-6,w*.82,26,-6,2.3,dark);
@@ -3407,6 +3565,7 @@ function setLitUniforms(p) {
   if(p.theme!==T){
     gl.uniform3fv(uloc(p, 'uSun'), T.sun); gl.uniform3fv(uloc(p, 'uSky'), T.hSky); gl.uniform3fv(uloc(p, 'uGnd'), T.hGnd);
     gl.uniform3fv(uloc(p, 'uFogCol'), T.fog); gl.uniform2fv(uloc(p, 'uFog'), T.fogD); gl.uniform2fv(uloc(p, 'uTile'), T.tile); gl.uniform1f(uloc(p, 'uGlow'), T.glow);
+    gl.uniform1i(uloc(p,'uDistrict'),T.style);
     p.theme=T;
   }
 }
@@ -3452,10 +3611,14 @@ function renderGL() {
     gl.uniform1i(uloc(g,'uStudio'),studio?1:0);gl.uniform1i(uloc(g,'uStyle'),T.style);gl.uniform1f(uloc(g,'uSize'),groundSize);
     g.theme=T;g.studio=studio;
   }
+  if(g.streetPhase!==Street.phase){
+    gl.uniform1f(uloc(g,'uStreetPhase'),Street.phase);
+    g.streetPhase=Street.phase;
+  }
   gl.uniform1f(uloc(g,'uTime'),gtime);gl.uniform2f(uloc(g,'uCen'),EYE[0],EYE[2]-600);
   setLaserLight(g);
   gl.bindVertexArray(groundVAO); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  if (typeof drawTrailGL === 'function') drawTrailGL();
+  if(!rabbit.terraceLot)drawTrailGL();
   drawThreatGround();
   // 收集实例
   const reuseBuildings=!studio && addBuildings();
@@ -3469,6 +3632,7 @@ function renderGL() {
   if(typeof drawEarsGL==='function')drawEarsGL(false);
   drawHeroModel(false,T);
   if(studio){gl.bindVertexArray(null);return;}
+  if(rabbit.terraceLot)drawTrailGL();
   // 地面投影阴影（模板缓冲保证重叠处不叠黑）
   gl.useProgram(progShd); gl.uniformMatrix4fv(uloc(progShd, 'uVP'), false, VP); gl.uniform3fv(uloc(progShd, 'uL'), SUN);
   if(progShd.theme!==T){gl.uniform4fv(uloc(progShd,'uShadowCol'),T.shadow);progShd.theme=T;}
@@ -3479,6 +3643,7 @@ function renderGL() {
   if(typeof drawEarsGL==='function')drawEarsGL(true);
   drawHeroModel(true,T);
   gl.disable(gl.STENCIL_TEST);
+  drawTerraceShadow();
   if (typeof drawSwooshGL === 'function') drawSwooshGL();
   drawEyeLaserGL();
   gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
@@ -3503,7 +3668,7 @@ function charFor(type) {
     c.style=4;c.cap=rgb(type===7?'#a476c2':'#e8a959');c.shirt=rgb(type===7?'#685379':'#4b7b81');c.pants=rgb('#354552');
   }
   if (type === 4) {                                         // Boss：每张地图一个
-    const bm = RUN.map, B = [['#f4f4f4', '#3a3f4d', '#f2c9a0', '#3a2616'], ['#6a2fd0', '#1d1d2a', '#d9a27a', '#ff3de0'], ['#ff7a3a', '#2f6fd0', '#d08f60', '#c9a13a'], ['#eef6ff', '#dfe9f5', '#bfe0f5', '#ffffff']][bm];
+    const bm = RUN.map, B = [['#f4f4f4', '#3a3f4d', '#f2c9a0', '#3a2616'], ['#6a2fd0', '#1d1d2a', '#d9a27a', '#ff3de0'], ['#ff7a3a', '#2f6fd0', '#d08f60', '#c9a13a'], ['#eef6ff', '#dfe9f5', '#bfe0f5', '#ffffff'], ['#e1e7d7', '#344e59', '#be8964', '#4c4043']][bm];
     c.shirt = rgb(B[0]); c.pants = rgb(B[1]); c.skin = rgb(B[2]); c.hair = rgb(B[3]); c.shoe = C_DARK; c.style = 0; c.bm = bm;
   }
   if (type === 3) { c.shirt = C_GOLD; c.pants = rgb('#e3a800'); c.hair = rgb('#c9a13a'); c.skin = rgb('#f6d3ae'); c.shoe = C_WHITE; c.style = 0; c.spec = 0.8; }
@@ -3581,7 +3746,7 @@ function pushPerson(p) {
       pushCapsule(C,_PW,elbowX,elbowY,elbowZ,hx,hy2,hz,1.65,pal.shirt,0);
     }else pushCapsule(C,_PW,shoulder,35.5,0,hx,hy2,hz,1.8,pal.shirt,0);
     pushSphere(S, _PW, hx, hy2, hz, 2.3, 2.3, 2.3, pal.skin, 0.15);
-    if(k>0 && rangedTypes.has(p.type))pushRangedGear(p,_PW,hx,hy2,hz);
+    if(k>0 && (rangedTypes.has(p.type) || ch.bm===4))pushRangedGear(p,_PW,hx,hy2,hz);
   }
   /* ---- 头 ---- */
   const hz0 = st === 0 ? 0.9 : 0.4, hr = 5.3 * hd, ez = hz0 + 4.7 * hd;
@@ -3655,7 +3820,7 @@ function bossGear(bm, pal, hy, hz0, hr, R, ez) {
     pushSphere(S, _PW, 0, hy + 4.4, hz0, 11, 1.1, 11, hc, .1); pushSphere(S, _PW, 0, hy + 6.4, hz0, 5.8, 3.4, 5.8, hc, .1); pushSphere(S, _PW, 0, hy + 5.2, hz0, 6, 1, 6, rgb('#e2403a'), 0);
     pushSphere(S, _PW, 0, hy + 0.6, hz0 + 4.2, 4.8, 1.4, 1.9, rgb('#111'), .9);
     for (let k = -1; k <= 1; k += 2) pushSphere(S, _PW, k * (R + 4.5), 38, 1, 3.8, 3.8, 3.8, pal.skin, .15);
-  } else {                                                                                          // 雪怪：角 + 獠牙 + 白毛
+  } else if (bm === 3) {                                                                           // 雪怪：角 + 獠牙 + 白毛
     const hn = rgb('#d8d2c0');
     for (let k = -1; k <= 1; k += 2) {
       pushCapsule(C, _PW, k * 3.6, hy + hr - 1, hz0, k * 5.8, hy + hr + 6.5, hz0 - 1, 1.4, hn, .2);
@@ -3663,6 +3828,13 @@ function bossGear(bm, pal, hy, hz0, hr, R, ez) {
       pushCapsule(C, _PW, k * 1.7, hy - 3.2, ez, k * 1.7, hy - 6.2, ez + .2, 0.6, W_, .2);
     }
     pushSphere(S, _PW, 0, hy - 3.8, hz0 + 3, 4.6, 3.6, 3.2, W_, .1);
+  } else if (bm === 4) {
+    const amber=rgb('#eda759'), navy=rgb('#345563');
+    pushSphere(S,_PW,0,hy+4.4,hz0,7,3.8,6.6,amber,.22);
+    sceneryBox(_PW,0,hy+3.1,hz0+2,15,1.6,12,amber);
+    sceneryBox(_PW,0,hy+.9,ez+.45,10,3,2,navy);
+    sceneryBox(_PW,0,30,R*.65,10,10,2,navy);
+    sceneryBox(_PW,-2.5,33,R*.65+1.3,3.2,2.1,.9,amber);
   }
 }
 
@@ -3804,10 +3976,10 @@ function pushRabbit() {
 
   const joyP = r.joy > 0 ? r.joy / 0.55 : 0, breathe = 1 + Math.sin(gtime * 3) * 0.02 * (1 - mv);
   const jx = mood === 'panic' ? Math.sin(gtime * 45) * 1.3 : 0;
-  const lift=SK.h/JUMP_HEIGHT;
+  const lift=clamp((SK.h+(r.falling?r.elevation-r.surfaceHeight:0))/JUMP_HEIGHT,0,1.2);
   const loading=SK.q>0 && !SK.h?sstep(0,JUMP_WINDUP,JUMP_DURATION-SK.q):0;
   const landingPress=clamp(SK.landing/.19,0,1);
-  if(SK.q>0 || landingPress>0){
+  if(SK.q>0 || r.falling || landingPress>0){
     hopY=SK.h;
     sqy=1+.17*lift-.24*loading-.26*landingPress;
     sqx=1-.06*lift+.14*loading+.15*landingPress;
@@ -3821,7 +3993,7 @@ function pushRabbit() {
   const along=facingWall*facingWall, baseWidth=sqx*(1+.06*joyP);
   const formScale=1.23*r.size;
   const pivot=(14+29*tuck)*r.size, pitch=bodyPhi*(1-tuck)+somersault;
-  setW(_RW0,r.x+jx+sway*Math.cos(r.yaw),_rz+hopY,-r.y+sway*Math.sin(r.yaw),Math.PI-r.yaw+RA.spin,pitch,pivot,(baseWidth-bump*(1-along))*formScale,(sqy*breathe+bump*.66)*formScale,(baseWidth-bump*along)*formScale);
+  setW(_RW0,r.x+jx+sway*Math.cos(r.yaw),_rz+r.elevation+hopY,-r.y+sway*Math.sin(r.yaw),Math.PI-r.yaw+RA.spin,pitch,pivot,(baseWidth-bump*(1-along))*formScale,(sqy*breathe+bump*.66)*formScale,(baseWidth-bump*along)*formScale);
   const lean=RA.roll*(1-tuck);
   if (Math.abs(lean) > 1e-3) mmul(_RW, _RW0, xf(_XT, 20, 0, 0, 0, lean, 0, 0, 0)); else _RW.set(_RW0);
   /* 头：绕脖子转动（看人 / 落地点头 / 歪头 / 发抖） */
@@ -3850,7 +4022,7 @@ function pushRabbit() {
     const dx=Hh[0]*localX+Hh[4]*localY+Hh[8]*localZ+Hh[12]-r.x;
     const dy=-(Hh[2]*localX+Hh[6]*localY+Hh[10]*localZ+Hh[14])-r.y;
     earJoints[i].x=dx*jc-dy*js;earJoints[i].y=dx*js+dy*jc;
-    earJoints[i].h=Hh[1]*localX+Hh[5]*localY+Hh[9]*localZ+Hh[13];
+    earJoints[i].h=Hh[1]*localX+Hh[5]*localY+Hh[9]*localZ+Hh[13]-r.elevation;
   }
 
   for(const ear of ears) anchorEar(ear);
@@ -3861,7 +4033,7 @@ function pushRabbit() {
     if(limb.kind==='arm'){
       let x=side*(20.9+2.0*stride+2.5*Math.abs(swing));
       let y=21.8+4.7*Math.max(0,-swing), z=8.8-11*swing, pitch=-.42*swing;
-      if(SK.h>0){
+      if(SK.h>0 || r.falling){
         x=side*(21.2+5.8*lift);y=26.5+8.7*lift;z=12+2.8*lift;pitch=-.49*lift;
       }else if(spinning){
         const leading=side===r.spinDir;
@@ -3884,7 +4056,7 @@ function pushRabbit() {
       let x=side*(11.2+stride),y=5.45+arch*(4.8+stepSide*1.7)*stride;
       let z=4.4+((stepSide*13.0)*arch-7.0*kick+4.5*landing)*stride;
       let pitch=(.34*kick-.25*landing)*stride;
-      if(SK.h>0){
+      if(SK.h>0 || r.falling){
         x=side*(11.2+2.1*lift);y=7.9+6.4*lift;z=8.1+side*4.5*lift;pitch=-.54*lift;
       }else if(spinning){
         const leading=side===r.spinDir;
@@ -4085,8 +4257,8 @@ function drawTrailGL() {
     let dx = b.x - p0.x, dy = b.y - p0.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
     const f=i/(n-1),al=.25*Math.pow(f,1.8),hw=2+2*f;
     const at=c*7;
-    _tv[at]=a.x-dy*hw;_tv[at+1]=.5;_tv[at+2]=-(a.y+dx*hw);
-    _tv[at+7]=a.x+dy*hw;_tv[at+8]=.5;_tv[at+9]=-(a.y-dx*hw);
+    _tv[at]=a.x-dy*hw;_tv[at+1]=(a.h||0)+.5;_tv[at+2]=-(a.y+dx*hw);
+    _tv[at+7]=a.x+dy*hw;_tv[at+8]=_tv[at+1];_tv[at+9]=-(a.y-dx*hw);
     _tv[at+3]=_tv[at+10]=.85;_tv[at+4]=_tv[at+11]=.76;_tv[at+5]=_tv[at+12]=.69;
     _tv[at+6]=_tv[at+13]=al;c+=2;
   }
@@ -4259,7 +4431,7 @@ function drawJumpMotion(){
   ctx.globalAlpha=.28+.42*lift;
   for(const side of [-1,1]){
     const x=rabbit.x+side*spread*viewInputCos,y=rabbit.y+side*spread*viewInputSin;
-    const a=P(x,y,SK.h*.28),b=P(x,y,SK.h*.63);
+    const a=P(x,y,rabbit.elevation+SK.h*.28),b=P(x,y,rabbit.elevation+SK.h*.63);
     ctx.lineWidth=2.8;
     ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
   }
@@ -4350,7 +4522,7 @@ function drawVignette() {
 /* ---------- 金钟罩 / 天气 ---------- */
 function drawShield() {
   if (SK.shield <= 0 || (state !== 'play' && state !== 'win')) return;
-  const a = P(rabbit.x, rabbit.y, 34), g0 = P(rabbit.x, rabbit.y, 0), rx = 62 * a.s, ry = 78 * a.s, blink = SK.shield < 1.2 && Math.sin(SK.shield * 28) > 0;
+  const a = P(rabbit.x, rabbit.y, rabbit.elevation+34), g0 = P(rabbit.x, rabbit.y, rabbit.surfaceHeight), rx = 62 * a.s, ry = 78 * a.s, blink = SK.shield < 1.2 && Math.sin(SK.shield * 28) > 0;
   if (blink) return;
   const gr = ctx.createRadialGradient(a.x, a.y, ry * 0.2, a.x, a.y, ry);
   gr.addColorStop(0, 'rgba(255,240,150,0)'); gr.addColorStop(0.8, 'rgba(255,225,90,.22)'); gr.addColorStop(1, 'rgba(255,245,170,.55)');
@@ -4367,7 +4539,7 @@ function drawFever() {
   const gr = ctx.createRadialGradient(w / 2, h * .5, Math.min(w, h) * .38, w / 2, h * .5, Math.max(w, h) * .78);
   gr.addColorStop(0, 'rgba(255,200,40,0)'); gr.addColorStop(1, 'rgba(255,170,20,' + (0.7 * pulse * f).toFixed(3) + ')');
   ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
-  const g0 = P(rabbit.x, rabbit.y, 0), r = 58 * g0.s;
+  const g0 = P(rabbit.x, rabbit.y, rabbit.surfaceHeight), r = 58 * g0.s;
   ctx.strokeStyle = 'rgba(255,225,90,' + (0.8 * f).toFixed(3) + ')'; ctx.lineWidth = 4;
   for (let i = 0; i < 2; i++) { const k = ((gtime * 1.6 + i * 0.5) % 1); ctx.globalAlpha = (1 - k) * f; ctx.beginPath(); ctx.ellipse(g0.x, g0.y, r * (0.6 + k * 0.7), r * (0.6 + k * 0.7) * 0.5, 0, 0, TAU); ctx.stroke(); }
   ctx.globalAlpha = 1;
@@ -4396,8 +4568,9 @@ function draw() {
   renderGL();
   // The 2D canvas retains its pixels between presents. A clean vignette can be reused
   // until a particle, weather or screen resize changes this layer.
-  const clue=state==='play'?nearEncounterCue():null;
-  const stillOverlay=!clue && !RUN.boss && SK.h<=0 && TM!==1 && TM!==3 && !parts.length &&
+  const roofGoal=state==='play' && RUN.lv?.k==='rooftop' && objProgress()<RUN.lv.v;
+  const clue=state==='play' && !roofGoal?nearEncounterCue():null;
+  const stillOverlay=!clue && !roofGoal && !pendingRescueCount() && !RUN.boss && SK.h<=0 && TM!==1 && TM!==3 && !parts.length &&
     FEV.t<=0 && SK.shield<=0 && grabN<=mobMax()*.5 &&
     !people.some(p=>p.type===3 && (p.st===0 || p.st===3));
   if(stillOverlay && overlayStatic)return;
@@ -4405,7 +4578,7 @@ function draw() {
   ctx.clearRect(0, 0, w, h);
   drawDanger(); drawGoldSparkle(); drawShield(); drawFever(); drawJumpMotion(); drawParts();
   drawWeather(); drawVignette();
-  drawEncounterLabels(clue);
+  drawEncounterLabels(clue,roofGoal);
 }
 /* ========== UI：战斗 HUD / 流程 / 结算 ========== */
 let scoreDirty = false, paused = false, cardOpen = false;
@@ -4441,7 +4614,11 @@ scorePulse.cancel();
 function refreshScore() {
   const l = RUN.lv; let big, small;
   if (l) {
-    if (l.k === 'boss') { if (RUN.bossSpawned) { big = ''; small = 'Boss 战'; } else { big = Math.min(l.pre, RUN.ko); small = '/' + l.pre; } }
+    if (l.k === 'boss') {
+      if (l.afterBoss && RUN.bossDead) { big = Math.min(l.afterBoss, RUN.freed - RUN.freedBeforeBoss); small = '/' + l.afterBoss + '只'; }
+      else if (RUN.bossSpawned) { big = ''; small = 'Boss 战'; }
+      else { big = Math.min(l.pre, RUN.ko); small = '/' + l.pre; }
+    }
     else if (l.k === 'survive') { big = Math.min(l.v, Math.floor(RUN.t)); small = '/' + l.v + '秒'; }
     else if (l.k === 'combo') { big = Math.min(l.v, RUN.chains); small = '/' + l.v + '次'; }
     else { big = Math.min(l.v, objProgress()); small = '/' + l.v; }
@@ -4476,7 +4653,12 @@ function updateHud() {
   const sec=l?Math.ceil(l.t-RUN.t):Math.floor(RUN.t);
   if(sec!==_lastSec){_lastSec=sec;$('runClock').textContent=fmtT(sec);if(l?.k==='survive') scoreDirty=true;}
   const waveNo=Math.max(0,RUN.wave)+1;
-  const sub=l?(l.k==='survive'?'坚持':l.k==='combo'?l.cn+' 连击':OBJ_SHORT[l.k])+' · '+waveNo+'/3 波'
+  let phaseLabel = OBJ_SHORT[l?.k];
+  if (l?.isBoss) phaseLabel = RUN.bossSpawned ? '首领' : '拍飞';
+  if (l?.afterBoss && RUN.bossDead) phaseLabel = '救兔';
+  if (l?.k === 'combo') phaseLabel = l.cn+'连击';
+  if (l?.k === 'rooftop') phaseLabel = RUN.rooftopLandings ? '已跃下' : rabbit.visitedRoof || rabbit.roofDrop ? '从边缘跃下' : '登上天台';
+  const sub=l?phaseLabel + (l.quota ? ' · 救兔 '+Math.min(l.quota,RUN.freed)+'/'+l.quota : ' · '+waveNo+'/3 波')
     :PRESSURE_NAMES[pressureStage(RUN.t)]+' · 第 '+waveNo+' 波';
   $('hud').classList.toggle('late',!l && RUN.t>=240);
   if (sub !== _subTxt) { subEl.textContent = _subTxt = sub; }
@@ -4538,7 +4720,7 @@ function resetGame() {
   noticeUntil=0;noticePriority=0;
   toastEl.classList.remove('show');$('wave').classList.remove('show');
   score = 0; gtime = 0; ptime = 0; combo = 0; comboT = 0; maxCombo = 0; grabN = 0; shake = 0; hitstop = 0; spawnT = 0; liftT = 0;
-  Object.assign(rabbit,{x:0,y:0,vx:0,vy:0,z:0,spin:0,spinCD:0,earUp:1,hurt:0,sq:0,face:0,joy:0,
+  Object.assign(rabbit,{x:0,y:0,vx:0,vy:0,z:0,elevation:0,surfaceHeight:0,falling:false,fallSpeed:0,terraceLot:null,visitedRoof:null,roofDrop:false,spin:0,spinCD:0,earUp:1,hurt:0,sq:0,face:0,joy:0,
     spring:0,springV:0,bumpPose:0,bumpX:0,bumpY:0,bumpAtX:0,bumpAtY:0,wallHeld:false,twirl:0,recoil:0,glint:0,gait:0,spinSpan:0,spinDir:1,lastSpinDir:-1,turnDir:1,turnMemory:0,turnArc:0,inputYaw:null,hp:RABBIT_HP,hitGuard:0,size:1,rage:0,laser:0});
   for(const [i,joint] of earJoints.entries()) Object.assign(joint,{x:i?-16:16,y:-3,h:86});
   SK.dash=0;SK.q=0;SK.shield=0;SK.h=0;SK.landing=0;
@@ -4557,12 +4739,12 @@ function beginRun() {
   $('home').inert=false;$('lvsel').inert=false;$('pause').inert=false;$('hud').inert=false;$('pauseBtn').setAttribute('aria-expanded','false');
   mountHomeScene(false);
   ['home', 'lvsel', 'ward', 'skl', 'ach', 'over', 'pause', 'cards', 'brief', 'help'].forEach(id => $(id).classList.add('hidden'));
-  setTheme(RUN.map); state = 'play'; menuMode = 'demo'; setCamMode('game'); PREV_SKIN = null;
+  setTheme(RUN.map,RUN.lv?.idx ?? 0); state = 'play'; menuMode = 'demo'; setCamMode('game'); PREV_SKIN = null;
   resetGame(); refreshScore(); $('hud').classList.remove('hidden');
   if (!SAVE.seenHelp) { SAVE.seenHelp = true; saveNow(); $('help').classList.remove('hidden'); paused = true;$('helpClose').focus({preventScroll:true}); }
   else gameEl.focus({preventScroll:true});
 }
-function startLevel(i) { setupRun('level', i); beginRun(); }
+function startLevel(i) { lvMap=LEVELS[i].map; selectedLevel=i; setupRun('level', i); beginRun(); }
 function startEndless(m) { setupRun('endless', m); beginRun(); }
 function restartRun() { if (RUN.lv) startLevel(RUN.lv.i); else startEndless(RUN.map); }
 function endGame() { enterLift(); RUN.lifted = true; showToast('被抬走啦！',NOTICE.result); }
@@ -4592,6 +4774,8 @@ function openPause(){
   if(paused || cardOpen || (state!=='play' && state!=='win' && state!=='fail'))return;
   paused=true;releaseControls();refreshPauseSound();
   $('pauseRound').textContent=RUN.lv?`${chapterNumber(RUN.lv.map)}-${RUN.lv.idx+1} ${RUN.lv.n}`:`无尽 · ${MAPS[RUN.map].name}`;
+  $('pauseObjective').classList.toggle('hidden', !RUN.lv);
+  $('pauseObjective').textContent=RUN.lv ? objText(RUN.lv) : '';
   $('pauseBtn').setAttribute('aria-expanded','true');$('hud').inert=true;
   $('pause').classList.remove('hidden');$('pResume').focus({preventScroll:true});
 }
@@ -4628,17 +4812,21 @@ function showResult() {
   if (l) {
     const name = (chapterNumber(l.map)) + '-' + (l.idx + 1) + ' ' + l.n;
     if (RUN.win) {
-      h += '<div class="rib">' + (l.isBoss ? 'Boss 击败！' : '过关！') + '</div><div class="runName">' + name + '</div>';
+      h += '<div class="rib">' + (l.afterBoss ? '一起回家' : l.isBoss ? 'Boss 击败！' : '过关！') + '</div><div class="runName">' + name + '</div>';
+      if (l.isBoss) h += '<p class="campaignStory">' + CAMPAIGN_CHAPTERS[chapterNumber(l.map)-1].ending + '</p>';
       h += '<div class="stars">' + [1, 2, 3].map(i => '<s class="' + (i <= RUN.stars ? 'pop' : 'no') + '" style="animation-delay:' + (0.25 + i * 0.22) + 's">★</s>').join('') + '</div>';
-      h += '<div class="stats"><div>' + RUN.ko + '<span>拍飞</span></div><div>' + maxCombo + '<span>最高连击</span></div><div>' + fmtT(RUN.t) + '<span>用时</span></div></div>';
+      h += '<div class="stats"><div>' + RUN.ko + '<span>拍飞</span></div><div>' + (RUN.freed ? RUN.freed + '<span>救出小兔' : maxCombo + '<span>最高连击') + '</span></div><div>' + fmtT(RUN.t) + '<span>用时</span></div></div>';
       h += '<div class="rw">' + CARROT_ICON + ' 收集 ' + RUN.coins + '　＋ ' + (RUN.first ? '首通奖励 ' : '通关奖励 ') + RUN.reward + (RUN.newStars ? '<br><span style="font-size:12px">新增 ' + RUN.newStars + ' 颗星（每颗 +40）</span>' : (RUN.first ? '' : '<br><span style="font-size:12px">重复通关只有少量奖励，去刷更高星级吧</span>')) + '</div>' + achBlk;
-      const nx = nextChapterLevel(l.i)!==undefined;
-      h += nx ? '<button class="btn green" id="rNext">下一关 ▶</button>' : '<button class="btn yel" id="rNext">🎉 全部通关！</button>';
+      const next = LEVELS[nextChapterLevel(l.i)];
+      h += next ? '<button class="btn green" id="rNext">' + (next.map === l.map ? '下一关' : '前往' + MAPS[next.map].name) + ' ▶</button>' : '<button class="btn yel" id="rNext">回到章节地图</button>';
       h += '<div class="row" style="margin-top:8px"><button class="btn blue sm" id="rRetry">再玩一次</button><button class="btn sm" id="rSel">选关</button></div>';
     } else {
       h += '<div class="rib lose">失败…</div><div class="runName">' + name + '</div>';
       h += '<div class="rank" style="margin:10px 0 2px">' + RUN.reason + '</div>';
-      h += '<div class="tip">目标：' + objText(l) + (l.k !== 'boss' ? '　已完成 ' + Math.min(l.v, objProgress()) + '/' + l.v : '　进度 ' + Math.round(objFrac() * 100) + '%') + '</div>';
+      const progress = l.isBoss ? '进度 '+Math.round(objFrac()*100)+'%' : OBJ_SHORT[l.k]+' '+Math.min(l.v,objProgress())+'/'+l.v;
+      const rescue = l.quota ? ' · 救兔 '+Math.min(l.quota,RUN.freed)+'/'+l.quota : '';
+      h += '<div class="tip">目标：' + objText(l) + '<br>' + progress + rescue + '</div>';
+      if(l.tip) h += '<p class="campaignStory">' + l.tip + '</p>';
       h += '<div class="stats"><div>' + RUN.ko + '<span>拍飞</span></div><div>' + maxCombo + '<span>最高连击</span></div><div>' + RUN.coins + '<span>' + CARROT_ICON + ' 收集</span></div></div>' + achBlk;
       h += '<button class="btn green" id="rRetry">再试一次</button><div class="row" style="margin-top:8px"><button class="btn blue sm" id="rUp">去升级</button><button class="btn sm" id="rSel">选关</button></div>';
     }
@@ -4699,7 +4887,7 @@ function frame(now) {
 window.__dbg = { get people() { return people; }, newPerson, get camY() { return camY; }, get state() { return state; }, get score() { return score; }, get grabN() { return grabN; }, get n() { return people.length; }, rabbit,
   trySpin, startGame() { startEndless(0); }, endGame, startLevel, startEndless, RUN, SK, get pickups() { return pickups; }, useSpecial, SAVE, enterMenu: (...a) => enterMenu(...a) };
 /* ========== 菜单界面：主页 / 选关 / 衣橱 / 特技升级 / 成就 ========== */
-let curScr = 'home', lvMap = 0, sklTab = 'sp';
+let curScr = 'home', lvMap = 0, selectedLevel = 0, sklTab = 'sp';
 const SCRS = ['home', 'lvsel', 'ward', 'skl', 'ach'];
 
 function refreshCounts() {
@@ -4751,7 +4939,7 @@ function renderHome() {
   $('endTip').textContent=SAVE.endless[SAVE.map]?'最高 '+SAVE.endless[SAVE.map]+' 分':'';
   const n = claimCount(); $('achDot').classList.toggle('hidden', !n); $('achDot').textContent = n;
 }
-$('btnStory').addEventListener('click', () => { audio(); sfx.click(); lvMap = LEVELS[nextLevelIdx()].map; showScreen('lvsel'); });
+$('btnStory').addEventListener('click', () => { audio(); sfx.click(); selectedLevel=nextLevelIdx(); lvMap=LEVELS[selectedLevel].map; showScreen('lvsel'); });
 $('btnWard').addEventListener('click', () => { audio(); sfx.click(); showScreen('ward'); });
 $('btnSkill').addEventListener('click', () => { audio(); sfx.click(); showScreen('skl'); });
 $('btnAch').addEventListener('click', () => { audio(); sfx.click(); showScreen('ach'); });
@@ -4778,18 +4966,25 @@ function renderLvSel() {
   $('mapTabs').innerHTML = MAP_ORDER.map(i=>[MAPS[i],i]).map(([m,i])=> '<button class="tab ' + (i === lvMap ? 'on' : '') + (mapUnlocked(i) ? '' : ' lock') + '" data-m="' + i + '" aria-pressed="' + (i === lvMap) + '" aria-label="' + m.name + (mapUnlocked(i) ? '' : '，未解锁') + '"><i class="mapMarker" aria-hidden="true"></i>' + m.name + '</button>').join('');
   const m = MAPS[lvMap], [c1, c2] = themeCss(lvMap); $('lvsel').style.setProperty('--sk1', c1); $('lvsel').style.setProperty('--sk2', c2);
   $('mapInfo').dataset.m=lvMap;
-  $('mapInfo').innerHTML = '<b>' + m.name + '</b><span>' + m.modText + '<br>Boss · ' + m.boss + '</span>';
-  const H = 6 * 96 + 40, cur = nextLevelIdx(), W = $('path').clientWidth || 360;
+  const chapter = CAMPAIGN_CHAPTERS[chapterNumber(lvMap)-1];
+  const ids = chapter.stages.map((_, k) => stageId(lvMap, k));
+  const cur = ids.find(i => !lvCleared(i)) ?? ids.at(-1);
+  const viewed = ids.includes(selectedLevel) ? selectedLevel : cur;
+  $('mapInfo').innerHTML = '<b>第 ' + chapterNumber(lvMap) + ' 章 · ' + chapter.title + '</b><span>' +
+    m.modText + '<br>' + ids.filter(lvCleared).length + '/' + ids.length + ' 关 · 首领 ' + m.boss + '</span>';
+  const H = ids.length * 96 + 40;
   let h = '<div style="position:relative;height:' + H + 'px"><svg viewBox="0 0 100 ' + H + '" preserveAspectRatio="none" height="' + H + '"><polyline fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="7" stroke-dasharray="1 14" stroke-linecap="round" vector-effect="non-scaling-stroke" points="';
-  const pos = i => [NODE_X[i], H - 55 - i * 96];
-  h += [0, 1, 2, 3, 4, 5].map(i => pos(i).join(',')).join(' ') + '"/></svg>';
-  for (let k = 0; k < 6; k++) {
-    const i = lvMap * 6 + k, l = LEVELS[i], un = lvUnlocked(i), st = SAVE.stars[i], [x, y] = pos(k);
-    h += '<button class="node ' + (l.isBoss ? 'boss ' : '') + (un ? '' : 'lock ') + (i === cur ? 'cur' : '') + '" data-i="' + i + '" style="left:' + x + '%;top:' + y + 'px">' + (un ? (l.isBoss ? '👹' : (k + 1)) : LOCK_ICON) +
+  const pos = i => [NODE_X[i % NODE_X.length], H - 55 - i * 96];
+  h += ids.map((_, k) => pos(k).join(',')).join(' ') + '"/></svg>';
+  for (const [k, i] of ids.entries()) {
+    const l = LEVELS[i], un = lvUnlocked(i), st = SAVE.stars[i], [x, y] = pos(k);
+    h += '<button type="button" aria-label="' + (k + 1) + ' ' + l.n + (un ? '，' + st + ' 星' : '，未解锁') +
+      '" class="node ' + (l.isBoss ? 'boss ' : '') + (un ? '' : 'lock ') + (i === cur ? 'cur' : '') + '" data-i="' + i +
+      '" style="left:' + x + '%;top:' + y + 'px"><span class="nm">' + l.n + '</span>' + (un ? (l.isBoss ? '👹' : (k + 1)) : LOCK_ICON) +
       (un ? '<small>' + '★'.repeat(st) + '<span style="color:#cfc7e6">' + '★'.repeat(3 - st) + '</span></small>' : '') + '</button>';
   }
   $('path').innerHTML = h + '</div>';
-  $('path').scrollTop = 99999;
+  $('path').scrollTop = pos(LEVELS[viewed].idx)[1] - $('path').clientHeight / 2;
 }
 $('mapTabs').addEventListener('click', e => {
   const b = e.target.closest('.tab'); if (!b) return; const m = +b.dataset.m; sfx.click();
@@ -4803,7 +4998,9 @@ $('path').addEventListener('click', e => {
 });
 function openBrief(i) {
   const l = LEVELS[i], st = SAVE.stars[i], c = $('briefCard');
+  selectedLevel=i;
   c.innerHTML = '<h3>' + (chapterNumber(l.map)) + '-' + (l.idx + 1) + ' ' + l.n + '</h3><div class="meta"><span>⏱ ' + (l.k === 'survive' ? l.v + ' 秒' : '限时 ' + fmtT(l.t)) + '</span><span>🌊 3 波</span><span>🧍 围住 ' + l.mob + ' 人被抬走</span></div>' +
+    '<p class="campaignStory">' + (l.idx===0 ? CAMPAIGN_CHAPTERS[chapterNumber(l.map)-1].intro+' ' : '') + l.story + '</p>' +
     '<div class="obj">' + objText(l) + '</div>' +
     '<div class="st ' + (st >= 1 ? 'on' : '') + '"><i>★</i>通关</div><div class="st ' + (st >= 2 ? 'on' : '') + '"><i>★</i>' + condText(l.s2) + '</div><div class="st ' + (st >= 3 ? 'on' : '') + '"><i>★</i>' + condText(l.s3) + '</div>' +
     (l.tip ? '<div class="tip">💡 ' + l.tip + '</div>' : '') +

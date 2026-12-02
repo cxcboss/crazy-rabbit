@@ -18,16 +18,16 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
     await page.goto(trial);
     await page.locator('#btnEndless').tap();
     assert.deepEqual(await page.locator('#briefCard [data-m]').evaluateAll(items => items.map(item => [item.dataset.m, item.disabled])),
-      [['0', false], ['2', false], ['3', false], ['1', false]]);
+      [['0', false], ['2', false], ['3', false], ['1', false], ['4', false]]);
     await page.locator('#bX').tap();
     await page.locator('#btnStory').tap();
-    for (const map of [0, 2, 3, 1]) {
+    for (const map of [0, 2, 3, 1, 4]) {
       await page.locator(`#mapTabs [data-m="${map}"]`).tap();
-      assert.equal(await page.locator('#path .node:not(.lock)').count(), 6);
+      assert.equal(await page.locator('#path .node:not(.lock)').count(), 20);
     }
     await page.locator('#path .node.boss').scrollIntoViewIfNeeded();
     await page.locator('#path .node.boss').tap();
-    assert.match(await page.locator('#briefCard h3').textContent(), /^4-6 /);
+    assert.match(await page.locator('#briefCard h3').textContent(), /^5-20 /);
     await page.locator('#bX').tap();
     await page.evaluate(() => enterMenu('home'));
     await page.locator('#btnSkill').tap();
@@ -187,7 +187,7 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
       require(Math.max(...chestHeight)-Math.min(...chestHeight)<14,'快步保持贴地，胸口起伏受控');
       releaseControls();
 
-      for(let map=0;map<4;map++){
+      for(let map=0;map<MAPS.length;map++){
         fresh(map);
         let clear=true;
         for(let row=-2;row<=2;row++){
@@ -369,7 +369,7 @@ test('trial menu, direct rescues, crowd feedback, camera and battle effects', { 
       hitVehicle(tank, 0, 1);
       require(tank.st === 2 && pickups.some(item => item.kind === 'laser'), '拆掉坦克可获得激光道具');
 
-      startLevel(5);paused=cardOpen=false;
+      startLevel(LEVELS.find(l=>l.map===0 && l.isBoss).i);paused=cardOpen=false;
       spawnBoss(); updateHud();
       require(!bossEl.classList.contains('hidden') && bossEl.querySelector('strong').textContent === MAPS[0].boss &&
         bossEl.getAttribute('aria-valuenow') === String(RUN.boss.hp) && /Boss 登场/.test($('wave').textContent), 'Boss 出场提示和具名血条');
